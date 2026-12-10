@@ -63,7 +63,7 @@ jobs:
         run: |
           docker run --rm --privileged \
             "$IMAGE" \
-            /usr/local/libexec/lumaklar-run-tests.sh
+            /usr/libexec/lumaklar-run-tests.sh
 
   build-iso:
     name: 3. Generate Verified Installer ISO
@@ -92,7 +92,7 @@ jobs:
           mkdir -p build-iso
           export BB_ISO_OUTPUT_DIR="./build-iso"
           export BB_ISO_WEB_UI=true
-          bluebuild generate-iso --iso-name lumaklar-os-41-x86_64.iso image "ghcr.io/${{ github.repository }}:latest"
+          bluebuild generate-iso --iso-name lumaklar-os-x86_64.iso image "ghcr.io/${{ github.repository }}:latest"
 
       - name: Upload ISO Artifact
         uses: actions/upload-artifact@v4
