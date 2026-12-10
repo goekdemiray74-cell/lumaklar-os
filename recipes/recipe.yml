@@ -224,6 +224,7 @@ modules:
         cat <<'EOF' > /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
         [Desktop Entry]
         Type=Service
+        Name=LumaKlar Quarantaene
         MimeType=application/x-executable;application/x-sharedlib;application/vnd.appimage;application/x-shellscript;
         Actions=runSandboxed;runSandboxedNet;
 
@@ -286,9 +287,15 @@ modules:
           bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
         done
 
-        for d in /usr/share/applications/lumaklar-*.desktop /usr/share/kio/servicemenus/lumaklar-sandbox.desktop; do
+        for d in /usr/share/applications/lumaklar-*.desktop; do
           desktop-file-validate "$d" && pass "Desktop entry OK: $(basename "$d")" || fail "Invalid desktop: $d"
         done
+
+        [[ -x /usr/share/kio/servicemenus/lumaklar-sandbox.desktop ]] \
+          && grep -q "Type=Service" /usr/share/kio/servicemenus/lumaklar-sandbox.desktop \
+          && grep -q "Actions=runSandboxed;runSandboxedNet;" /usr/share/kio/servicemenus/lumaklar-sandbox.desktop \
+          && grep -q "Exec=lumaklar-sandbox-run" /usr/share/kio/servicemenus/lumaklar-sandbox.desktop \
+          && pass "KDE Plasma 6 Dolphin Quarantine ServiceMenu OK" || fail "Dolphin ServiceMenu invalid"
 
         id familie >/dev/null 2>&1 || systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
         id familie >/dev/null 2>&1 && [[ "$(id -u familie)" -ne 0 ]] && ! id -nG familie | grep -qw wheel \
@@ -323,7 +330,7 @@ modules:
         [[ "$FAIL" -eq 0 ]]
         EOF
 
-        chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh
+        chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
         chmod 0644 \
           /etc/plasmalogin.conf.d/autologin.conf \
           /etc/sddm.conf.d/autologin.conf \
@@ -336,8 +343,7 @@ modules:
           /etc/xdg/krunnerrc \
           /usr/lib/sysusers.d/lumaklar-familie.conf \
           /usr/lib/tmpfiles.d/lumaklar-familie.conf \
-          /usr/share/applications/lumaklar-*.desktop \
-          /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
+          /usr/share/applications/lumaklar-*.desktop
         systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
 
   - type: default-flatpaks
