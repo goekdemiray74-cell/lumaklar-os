@@ -6,16 +6,14 @@
 ---
 name: lumaklar-os
 description: Leichtes, Windows-inspiriertes und sicheres Familien-OS fuer MacBook Air (Early 2015) & Windows-PCs
-base-image: ghcr.io/ublue-os/kinoite-main
-image-version: 41
+base-image: ghcr.io/blue-build/base-images/fedora-kinoite
+image-version: latest
 
 modules:
   - type: dnf
     install:
       packages:
         - bubblewrap
-        - mbpfan
-        - flatseal
         - zram-generator
         - desktop-file-utils
 
@@ -162,9 +160,10 @@ modules:
         pass() { echo "[PASS] $1"; PASS=$((PASS + 1)); }
         fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 
-        for bin in bwrap flatpak sddm mbpfan desktop-file-validate; do
+        for bin in bwrap flatpak sddm desktop-file-validate; do
           command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
         done
+        command -v mbpfan >/dev/null 2>&1 && pass "Optional MacBook Air fan daemon: mbpfan" || echo "[INFO] mbpfan not available in upstream Fedora repo"
         (command -v startplasma-wayland >/dev/null 2>&1 || command -v plasmashell >/dev/null 2>&1) \
           && pass "Plasma Wayland session binary present" || fail "Missing Plasma Wayland binary"
 
@@ -221,11 +220,12 @@ modules:
         chmod 0644 /etc/sddm.conf.d/autologin.conf /etc/sysctl.d/99-lumaklar-hardening.conf /etc/systemd/zram-generator.conf /etc/flatpak/overrides/global /usr/lib/sysusers.d/lumaklar-familie.conf /usr/share/applications/lumaklar-*.desktop
         systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
         mkdir -p /home/familie && chown -R familie:familie /home/familie
-
-  - type: systemd
-    system:
-      enabled:
-        - mbpfan.service
+        if dnf -y install mbpfan; then
+          systemctl enable mbpfan.service || true
+          dnf clean all
+        else
+          echo "[INFO] mbpfan skipped (not packaged in current Fedora stream)"
+        fi
 
   - type: default-flatpaks
     configurations:
