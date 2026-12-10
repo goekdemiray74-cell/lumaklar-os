@@ -1,5 +1,5 @@
 # LumaKlar OS — GitHub Actions CI: Build, Automated Security Tests & Bootable ISO
-# Created: 2026-12-10 17:32:35 CET
+# Created: 2026-12-10 18:35:00 CET
 
 name: Build, Test & Generate ISO
 
@@ -39,6 +39,8 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.pull.outputs.image_ref }}
     permissions:
       contents: read
       packages: read
@@ -51,13 +53,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull Built LumaKlar OS Image
+        id: pull
         run: |
-          IMAGE="ghcr.io/${{ github.repository }}:latest"
+          IMAGE="ghcr.io/${{ github.repository }}:stable"
           if ! docker pull "$IMAGE"; then
-            IMAGE="ghcr.io/${{ github.repository }}:41"
+            IMAGE="ghcr.io/${{ github.repository }}:latest"
             docker pull "$IMAGE"
           fi
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "image_ref=$IMAGE" >> "$GITHUB_OUTPUT"
 
       - name: Run Automated OS & Quarantine Security Test Suite
         run: |
@@ -74,25 +78,31 @@ jobs:
       contents: read
       packages: read
     steps:
-      - name: Maximize Runner Disk Space
-        uses: easimon/maximize-build-space@v10
+      - name: Free Disk Space on Root Partition
+        uses: jlumbroso/free-disk-space@main
         with:
-          root-reserve-mb: 4096
-          temp-reserve-mb: 1024
-          remove-dotnet: true
-          remove-android: true
-          remove-haskell: true
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
 
-      - name: Install Rust & BlueBuild CLI
+      - name: Install BlueBuild CLI & Clean Cargo Cache
         run: |
           cargo install --locked blue-build
+          rm -rf ~/.cargo/registry ~/.cargo/git /tmp/cargo-install*
+          docker system prune -af || true
+          podman system prune -af || true
+          df -h
 
       - name: Generate Bootable Installer ISO
         run: |
           mkdir -p build-iso
           export BB_ISO_OUTPUT_DIR="./build-iso"
           export BB_ISO_WEB_UI=true
-          bluebuild generate-iso --iso-name lumaklar-os-x86_64.iso image "ghcr.io/${{ github.repository }}:latest"
+          bluebuild generate-iso --iso-name lumaklar-os-x86_64.iso image "${{ needs.test.outputs.image_ref }}"
 
       - name: Upload ISO Artifact
         uses: actions/upload-artifact@v4
