@@ -104,9 +104,16 @@ jobs:
           export BB_ISO_WEB_UI=true
           bluebuild generate-iso --iso-name lumaklar-os-x86_64.iso image "${{ needs.test.outputs.image_ref }}"
 
+      - name: Locate Generated ISO & Checksum
+        run: |
+          find . -maxdepth 4 \( -name "*.iso" -o -name "*CHECKSUM*" \) -exec ls -lh {} +
+
       - name: Upload ISO Artifact
         uses: actions/upload-artifact@v4
         with:
           name: lumaklar-os-installer-iso
-          path: build-iso/*.iso
+          path: |
+            **/*.iso
+            **/*CHECKSUM*
+          if-no-files-found: error
           retention-days: 14
