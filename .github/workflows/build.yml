@@ -1,5 +1,5 @@
-# LumaKlar OS — GitHub Actions CI: Build, Automated Security Tests & Bootable ISO
-# Created: 2026-12-10 18:35:00 CET
+# LumaKlar OS — GitHub Actions CI: Build, Automated Security Tests & Bootable ISO (v0.3)
+# Updated: 2026-12-11 00:34:00 CET
 
 name: Build, Test & Generate ISO
 
@@ -52,14 +52,31 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pull Built LumaKlar OS Image
+      - name: Pull Built LumaKlar OS Image (with Retry)
         id: pull
         run: |
           IMAGE="ghcr.io/${{ github.repository }}:stable"
-          if ! docker pull "$IMAGE"; then
+          PULLED=0
+          for attempt in 1 2 3; do
+            if docker pull "$IMAGE"; then
+              PULLED=1
+              break
+            fi
+            echo "Pull attempt $attempt failed for $IMAGE, retrying in 10s..."
+            sleep 10
+          done
+          if [[ "$PULLED" -eq 0 ]]; then
             IMAGE="ghcr.io/${{ github.repository }}:latest"
-            docker pull "$IMAGE"
+            for attempt in 1 2 3; do
+              if docker pull "$IMAGE"; then
+                PULLED=1
+                break
+              fi
+              echo "Fallback pull attempt $attempt failed for $IMAGE, retrying in 10s..."
+              sleep 10
+            done
           fi
+          [[ "$PULLED" -eq 1 ]] || { echo "Failed to pull image after retries"; exit 1; }
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           echo "image_ref=$IMAGE" >> "$GITHUB_OUTPUT"
 
