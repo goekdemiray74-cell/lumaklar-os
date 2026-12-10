@@ -32,6 +32,7 @@ jobs:
           registry_token: ${{ github.token }}
           pr_event_number: ${{ github.event.number }}
           maximize_build_space: true
+          build_opts: "--no-sign"
 
   test:
     name: 2. Automated OS & Security Tests
