@@ -366,7 +366,7 @@ modules:
         rm -f /tmp/probe.sh /home/familie/Dokumente/steuer.txt /home/familie/.ssh/id_rsa
         echo "$OUT" | grep -q "ISOLATED_OK" && pass "Bubblewrap quarantine blocked Dokumente/.ssh leak & set AppImage env" || fail "Quarantine failed: $OUT"
 
-        LEFTOVERS="$(find /tmp /home/familie/.cache -maxdepth 1 -name 'lumaklar-sandbox.*' 2>/dev/null | wc -l)"
+        LEFTOVERS="$( (find /tmp -maxdepth 1 -name 'lumaklar-sandbox.*' 2>/dev/null; [[ -d /home/familie/.cache ]] && find /home/familie/.cache -maxdepth 1 -name 'lumaklar-sandbox.*' 2>/dev/null || true) | wc -l )"
         [[ "$LEFTOVERS" -eq 0 ]] && pass "Sandbox temp dir cleaned up after exit (no exec/trap leak)" || fail "Sandbox left $LEFTOVERS temp dir(s) behind"
 
         echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
