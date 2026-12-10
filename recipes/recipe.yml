@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
-# LumaKlar OS — BlueBuild v1 Recipe (Self-Contained, OSTree-compatible /usr paths)
-# Created: 2026-12-10 17:58:00 CET
+# LumaKlar OS — BlueBuild v1 Recipe (Self-Contained, Fedora 44+ plasmalogin & SDDM compatible)
+# Created: 2026-12-10 18:10:00 CET
 # Target: MacBook Air Early 2015 + Standard Windows PCs (x86_64)
 
 ---
@@ -20,14 +20,16 @@ modules:
   - type: script
     snippets:
       - |
-        mkdir -p /etc/sddm.conf.d /etc/sysctl.d /etc/systemd /etc/flatpak/overrides /usr/lib/sysusers.d /usr/lib/tmpfiles.d /usr/bin /usr/libexec /usr/share/applications
+        mkdir -p /etc/plasmalogin.conf.d /etc/sddm.conf.d /etc/sysctl.d /etc/systemd /etc/flatpak/overrides /usr/lib/sysusers.d /usr/lib/tmpfiles.d /usr/bin /usr/libexec /usr/share/applications
 
-        cat <<'EOF' > /etc/sddm.conf.d/autologin.conf
+        for dm_dir in /etc/plasmalogin.conf.d /etc/sddm.conf.d; do
+          cat <<'EOF' > "${dm_dir}/autologin.conf"
         [Autologin]
         User=familie
         Session=plasma.desktop
         Relogin=false
         EOF
+        done
 
         cat <<'EOF' > /etc/sysctl.d/99-lumaklar-hardening.conf
         kernel.kptr_restrict = 2
@@ -73,7 +75,7 @@ modules:
         cat <<'EOF' > /usr/bin/lumaklar-bootlock
         #!/usr/bin/env bash
         set -euo pipefail
-        CONF="/etc/sddm.conf.d/autologin.conf"
+        CONFS=(/etc/plasmalogin.conf.d/autologin.conf /etc/sddm.conf.d/autologin.conf)
         MODE="${1:-status}"
         run_mv() {
           if [[ "$(id -u)" -eq 0 ]]; then
@@ -84,17 +86,19 @@ modules:
         }
         case "$MODE" in
           off|lock)
-            run_mv "$CONF" "${CONF}.disabled"
+            for c in "${CONFS[@]}"; do
+              [[ -f "$c" ]] && run_mv "$c" "${c}.disabled"
+            done
             echo "Start-Passwort aktiviert."
             ;;
           on|unlock)
-            if [[ -f "${CONF}.disabled" ]]; then
-              run_mv "${CONF}.disabled" "$CONF"
-            fi
+            for c in "${CONFS[@]}"; do
+              [[ -f "${c}.disabled" ]] && run_mv "${c}.disabled" "$c"
+            done
             echo "Passwortloser Start aktiviert."
             ;;
           status|*)
-            if [[ -f "$CONF" ]]; then
+            if [[ -f "${CONFS[0]}" || -f "${CONFS[1]}" ]]; then
               echo "Status: Passwortloser Start AKTIV."
             else
               echo "Status: Start-Passwort AKTIV."
@@ -113,7 +117,16 @@ modules:
         fi
         TARGET_BIN="$(realpath "$1")"
         shift
-        SANDBOX_HOME="$(mktemp -d /tmp/lumaklar-sandbox.XXXXXX)"
+        SANDBOX_BASE="${XDG_RUNTIME_DIR:-/tmp}"
+        if [[ ! -d "$SANDBOX_BASE" || ! -w "$SANDBOX_BASE" ]]; then
+          if [[ -w /tmp ]]; then
+            SANDBOX_BASE="/tmp"
+          else
+            SANDBOX_BASE="$HOME/.cache"
+            mkdir -p "$SANDBOX_BASE"
+          fi
+        fi
+        SANDBOX_HOME="$(mktemp -d "${SANDBOX_BASE}/lumaklar-sandbox.XXXXXX")"
         trap 'rm -rf "$SANDBOX_HOME"' EXIT
         BWRAP_ARGS=(
           --ro-bind /usr /usr
@@ -171,14 +184,20 @@ modules:
         pass() { echo "[PASS] $1"; PASS=$((PASS + 1)); }
         fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 
-        for bin in bwrap flatpak sddm desktop-file-validate lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight; do
+        for bin in bwrap flatpak desktop-file-validate lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight; do
           command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
         done
+        if [[ -f /usr/lib/systemd/system/plasmalogin.service ]] || command -v plasmalogin >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/sddm.service ]] || command -v sddm >/dev/null 2>&1; then
+          pass "Display manager service present (plasmalogin/sddm)"
+        else
+          fail "Missing display manager (plasmalogin/sddm)"
+        fi
         (command -v startplasma-wayland >/dev/null 2>&1 || command -v plasmashell >/dev/null 2>&1) \
           && pass "Plasma Wayland session binary present" || fail "Missing Plasma Wayland binary"
 
-        grep -q "User=familie" /etc/sddm.conf.d/autologin.conf && grep -q "Session=plasma.desktop" /etc/sddm.conf.d/autologin.conf \
-          && pass "SDDM autologin Wayland OK" || fail "SDDM autologin invalid"
+        grep -q "User=familie" /etc/plasmalogin.conf.d/autologin.conf && grep -q "Session=plasma.desktop" /etc/plasmalogin.conf.d/autologin.conf \
+          && grep -q "User=familie" /etc/sddm.conf.d/autologin.conf \
+          && pass "Passwordless Wayland autologin configured (plasmalogin + sddm)" || fail "Autologin config invalid"
 
         grep -q "sockets=wayland;!x11;!fallback-x11" /etc/flatpak/overrides/global \
           && grep -q "filesystems=!host;!home;" /etc/flatpak/overrides/global \
@@ -206,16 +225,17 @@ modules:
         chown -R familie:familie /var/home/familie /home/familie 2>/dev/null || chown -R familie:familie /home/familie
 
         lumaklar-bootlock off
-        [[ ! -f /etc/sddm.conf.d/autologin.conf && -f /etc/sddm.conf.d/autologin.conf.disabled ]] \
-          && pass "Bootlock OFF works" || fail "Bootlock OFF failed"
+        [[ ! -f /etc/plasmalogin.conf.d/autologin.conf && -f /etc/plasmalogin.conf.d/autologin.conf.disabled && ! -f /etc/sddm.conf.d/autologin.conf ]] \
+          && pass "Bootlock OFF works (plasmalogin + sddm)" || fail "Bootlock OFF failed"
         lumaklar-bootlock on
-        [[ -f /etc/sddm.conf.d/autologin.conf ]] \
-          && pass "Bootlock ON works" || fail "Bootlock ON failed"
+        [[ -f /etc/plasmalogin.conf.d/autologin.conf && -f /etc/sddm.conf.d/autologin.conf ]] \
+          && pass "Bootlock ON works (plasmalogin + sddm)" || fail "Bootlock ON failed"
 
         su -s /bin/bash familie -c "lumaklar-spotlight"
         [[ -f /home/familie/.local/state/lumaklar/current_wallpaper.json ]] \
           && pass "Spotlight gimmick OK" || fail "Spotlight failed"
 
+        chmod 1777 /tmp || true
         mkdir -p /home/familie/Dokumente /home/familie/.ssh
         echo "GEHEIM" > /home/familie/Dokumente/steuer.txt
         echo "KEY" > /home/familie/.ssh/id_rsa
@@ -231,7 +251,7 @@ modules:
         EOF
 
         chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh
-        chmod 0644 /etc/sddm.conf.d/autologin.conf /etc/sysctl.d/99-lumaklar-hardening.conf /etc/systemd/zram-generator.conf /etc/flatpak/overrides/global /usr/lib/sysusers.d/lumaklar-familie.conf /usr/lib/tmpfiles.d/lumaklar-familie.conf /usr/share/applications/lumaklar-*.desktop
+        chmod 0644 /etc/plasmalogin.conf.d/autologin.conf /etc/sddm.conf.d/autologin.conf /etc/sysctl.d/99-lumaklar-hardening.conf /etc/systemd/zram-generator.conf /etc/flatpak/overrides/global /usr/lib/sysusers.d/lumaklar-familie.conf /usr/lib/tmpfiles.d/lumaklar-familie.conf /usr/share/applications/lumaklar-*.desktop
         systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
         if dnf -y install mbpfan; then
           systemctl enable mbpfan.service || true
