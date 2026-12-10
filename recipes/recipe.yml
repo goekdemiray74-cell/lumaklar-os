@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
-# LumaKlar OS — BlueBuild v1 Recipe (Self-Contained)
-# Created: 2026-12-10 17:32:35 CET
+# LumaKlar OS — BlueBuild v1 Recipe (Self-Contained, OSTree-compatible /usr paths)
+# Created: 2026-12-10 17:58:00 CET
 # Target: MacBook Air Early 2015 + Standard Windows PCs (x86_64)
 
 ---
@@ -20,7 +20,7 @@ modules:
   - type: script
     snippets:
       - |
-        mkdir -p /etc/sddm.conf.d /etc/sysctl.d /etc/systemd /etc/flatpak/overrides /usr/lib/sysusers.d /usr/local/bin /usr/local/libexec /usr/share/applications
+        mkdir -p /etc/sddm.conf.d /etc/sysctl.d /etc/systemd /etc/flatpak/overrides /usr/lib/sysusers.d /usr/lib/tmpfiles.d /usr/bin /usr/libexec /usr/share/applications
 
         cat <<'EOF' > /etc/sddm.conf.d/autologin.conf
         [Autologin]
@@ -66,19 +66,30 @@ modules:
         u familie - "Familien-Profil (Lokal)" /home/familie /bin/bash
         EOF
 
-        cat <<'EOF' > /usr/local/bin/lumaklar-bootlock
+        cat <<'EOF' > /usr/lib/tmpfiles.d/lumaklar-familie.conf
+        d /var/home/familie 0700 familie familie -
+        EOF
+
+        cat <<'EOF' > /usr/bin/lumaklar-bootlock
         #!/usr/bin/env bash
         set -euo pipefail
         CONF="/etc/sddm.conf.d/autologin.conf"
         MODE="${1:-status}"
+        run_mv() {
+          if [[ "$(id -u)" -eq 0 ]]; then
+            mv -f "$1" "$2"
+          else
+            sudo mv -f "$1" "$2"
+          fi
+        }
         case "$MODE" in
           off|lock)
-            sudo mv -f "$CONF" "${CONF}.disabled" 2>/dev/null || mv -f "$CONF" "${CONF}.disabled"
+            run_mv "$CONF" "${CONF}.disabled"
             echo "Start-Passwort aktiviert."
             ;;
           on|unlock)
             if [[ -f "${CONF}.disabled" ]]; then
-              sudo mv -f "${CONF}.disabled" "$CONF" 2>/dev/null || mv -f "${CONF}.disabled" "$CONF"
+              run_mv "${CONF}.disabled" "$CONF"
             fi
             echo "Passwortloser Start aktiviert."
             ;;
@@ -92,7 +103,7 @@ modules:
         esac
         EOF
 
-        cat <<'EOF' > /usr/local/bin/lumaklar-sandbox-run
+        cat <<'EOF' > /usr/bin/lumaklar-sandbox-run
         #!/usr/bin/env bash
         set -euo pipefail
         ALLOW_NET=0
@@ -137,7 +148,7 @@ modules:
         exec bwrap "${BWRAP_ARGS[@]}" /tmp/target-app "$@"
         EOF
 
-        cat <<'EOF' > /usr/local/bin/lumaklar-spotlight
+        cat <<'EOF' > /usr/bin/lumaklar-spotlight
         #!/usr/bin/env bash
         set -euo pipefail
         STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar/current_wallpaper.json"
@@ -152,7 +163,7 @@ modules:
           printf '[Desktop Entry]\nVersion=1.0\nType=Application\nName=%s (M365)\nExec=flatpak run com.microsoft.Edge --app=%s\nIcon=%s\nTerminal=false\nCategories=Office;\n' "$name" "$url" "$icon" > "/usr/share/applications/lumaklar-${id}.desktop"
         done
 
-        cat <<'EOF' > /usr/local/libexec/lumaklar-run-tests.sh
+        cat <<'EOF' > /usr/libexec/lumaklar-run-tests.sh
         #!/usr/bin/env bash
         set -euo pipefail
         PASS=0
@@ -160,10 +171,9 @@ modules:
         pass() { echo "[PASS] $1"; PASS=$((PASS + 1)); }
         fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 
-        for bin in bwrap flatpak sddm desktop-file-validate; do
+        for bin in bwrap flatpak sddm desktop-file-validate lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight; do
           command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
         done
-        command -v mbpfan >/dev/null 2>&1 && pass "Optional MacBook Air fan daemon: mbpfan" || echo "[INFO] mbpfan not available in upstream Fedora repo"
         (command -v startplasma-wayland >/dev/null 2>&1 || command -v plasmashell >/dev/null 2>&1) \
           && pass "Plasma Wayland session binary present" || fail "Missing Plasma Wayland binary"
 
@@ -180,7 +190,7 @@ modules:
         grep -q "compression-algorithm = zstd" /etc/systemd/zram-generator.conf \
           && pass "ZRAM zstd OK" || fail "ZRAM invalid"
 
-        for s in /usr/local/bin/lumaklar-sandbox-run /usr/local/bin/lumaklar-bootlock /usr/local/bin/lumaklar-spotlight; do
+        for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight; do
           bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
         done
 
@@ -188,8 +198,12 @@ modules:
           desktop-file-validate "$d" && pass "Desktop entry OK: $(basename "$d")" || fail "Invalid desktop: $d"
         done
 
+        id familie >/dev/null 2>&1 || systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
         id familie >/dev/null 2>&1 && [[ "$(id -u familie)" -ne 0 ]] && ! id -nG familie | grep -qw wheel \
           && pass "Standard user 'familie' isolated (non-root, non-wheel)" || fail "User privilege check failed"
+
+        mkdir -p /var/home/familie /home/familie
+        chown -R familie:familie /var/home/familie /home/familie 2>/dev/null || chown -R familie:familie /home/familie
 
         lumaklar-bootlock off
         [[ ! -f /etc/sddm.conf.d/autologin.conf && -f /etc/sddm.conf.d/autologin.conf.disabled ]] \
@@ -198,7 +212,7 @@ modules:
         [[ -f /etc/sddm.conf.d/autologin.conf ]] \
           && pass "Bootlock ON works" || fail "Bootlock ON failed"
 
-        su -s /bin/bash familie -c "/usr/local/bin/lumaklar-spotlight"
+        su -s /bin/bash familie -c "lumaklar-spotlight"
         [[ -f /home/familie/.local/state/lumaklar/current_wallpaper.json ]] \
           && pass "Spotlight gimmick OK" || fail "Spotlight failed"
 
@@ -208,7 +222,7 @@ modules:
         chown -R familie:familie /home/familie
         printf '#!/usr/bin/env bash\n[[ -f "$HOME/Dokumente/steuer.txt" || -f "$HOME/.ssh/id_rsa" ]] && echo LEAK && exit 2\necho ISOLATED_OK\n' > /tmp/probe.sh
         chmod 0755 /tmp/probe.sh
-        OUT="$(su -s /bin/bash familie -c "/usr/local/bin/lumaklar-sandbox-run /tmp/probe.sh" 2>&1 || true)"
+        OUT="$(su -s /bin/bash familie -c "lumaklar-sandbox-run /tmp/probe.sh" 2>&1 || true)"
         rm -f /tmp/probe.sh /home/familie/Dokumente/steuer.txt /home/familie/.ssh/id_rsa
         echo "$OUT" | grep -q "ISOLATED_OK" && pass "Bubblewrap quarantine blocked Dokumente/.ssh leak" || fail "Quarantine failed: $OUT"
 
@@ -216,10 +230,9 @@ modules:
         [[ "$FAIL" -eq 0 ]]
         EOF
 
-        chmod 0755 /usr/local/bin/lumaklar-* /usr/local/libexec/lumaklar-run-tests.sh
-        chmod 0644 /etc/sddm.conf.d/autologin.conf /etc/sysctl.d/99-lumaklar-hardening.conf /etc/systemd/zram-generator.conf /etc/flatpak/overrides/global /usr/lib/sysusers.d/lumaklar-familie.conf /usr/share/applications/lumaklar-*.desktop
+        chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh
+        chmod 0644 /etc/sddm.conf.d/autologin.conf /etc/sysctl.d/99-lumaklar-hardening.conf /etc/systemd/zram-generator.conf /etc/flatpak/overrides/global /usr/lib/sysusers.d/lumaklar-familie.conf /usr/lib/tmpfiles.d/lumaklar-familie.conf /usr/share/applications/lumaklar-*.desktop
         systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
-        mkdir -p /home/familie && chown -R familie:familie /home/familie
         if dnf -y install mbpfan; then
           systemctl enable mbpfan.service || true
           dnf clean all
