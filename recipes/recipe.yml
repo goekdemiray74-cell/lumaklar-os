@@ -1,13 +1,14 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
-# LumaKlar OS — BlueBuild v1 Recipe (Self-Contained, Fedora 44+ plasmalogin & SDDM compatible)
-# Created: 2026-12-10 18:10:00 CET
+# LumaKlar OS — BlueBuild v1 Recipe (v0.2 Full-Featured Family OS)
+# Created: 2026-12-10 18:35:00 CET
+# Base: Universal Blue Aurora (Codecs, Hardware-Polish, ujust Broadcom-WLAN helper)
 # Target: MacBook Air Early 2015 + Standard Windows PCs (x86_64)
 
 ---
 name: lumaklar-os
-description: Leichtes, Windows-inspiriertes und sicheres Familien-OS fuer MacBook Air (Early 2015) & Windows-PCs
-base-image: ghcr.io/blue-build/base-images/fedora-kinoite
-image-version: latest
+description: Leichtes, Windows-inspiriertes und vollwertiges Familien-OS fuer MacBook Air (Early 2015) & Windows-PCs
+base-image: ghcr.io/ublue-os/aurora
+image-version: stable
 
 modules:
   - type: dnf
@@ -20,8 +21,22 @@ modules:
   - type: script
     snippets:
       - |
-        mkdir -p /etc/plasmalogin.conf.d /etc/sddm.conf.d /etc/sysctl.d /etc/systemd /etc/flatpak/overrides /usr/lib/sysusers.d /usr/lib/tmpfiles.d /usr/bin /usr/libexec /usr/share/applications
+        mkdir -p \
+          /etc/plasmalogin.conf.d \
+          /etc/sddm.conf.d \
+          /etc/sysctl.d \
+          /etc/systemd \
+          /etc/systemd/resolved.conf.d \
+          /etc/flatpak/overrides \
+          /etc/xdg \
+          /usr/lib/sysusers.d \
+          /usr/lib/tmpfiles.d \
+          /usr/bin \
+          /usr/libexec \
+          /usr/share/applications \
+          /usr/share/kio/servicemenus
 
+        # 1. Passwordless Boot by default (toggleable via lumaklar-bootlock)
         for dm_dir in /etc/plasmalogin.conf.d /etc/sddm.conf.d; do
           cat <<'EOF' > "${dm_dir}/autologin.conf"
         [Autologin]
@@ -31,6 +46,7 @@ modules:
         EOF
         done
 
+        # 2. Kernel & Network Security Hardening
         cat <<'EOF' > /etc/sysctl.d/99-lumaklar-hardening.conf
         kernel.kptr_restrict = 2
         kernel.dmesg_restrict = 1
@@ -49,6 +65,21 @@ modules:
         net.ipv4.icmp_echo_ignore_broadcasts = 1
         EOF
 
+        # 3. Encrypted DNS with Malware/Phishing Block (Quad9 DNS-over-TLS)
+        cat <<'EOF' > /etc/systemd/resolved.conf.d/10-lumaklar-dns.conf
+        [Resolve]
+        DNS=9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net
+        DNSOverTLS=opportunistic
+        EOF
+
+        # 4. Staged Background Updates (Zero Forced Restarts)
+        cat <<'EOF' > /etc/rpm-ostreed.conf
+        [Daemon]
+        AutomaticUpdatePolicy=stage
+        IdleExitTimeout=60
+        EOF
+
+        # 5. Lightweight ZRAM for 4-8 GB MacBook Air
         cat <<'EOF' > /etc/systemd/zram-generator.conf
         [zram0]
         zram-size = min(ram, 4096)
@@ -56,6 +87,7 @@ modules:
         swap-priority = 100
         EOF
 
+        # 6. Flatpak Wayland & Home Isolation (Best-Practice Permissions)
         cat <<'EOF' > /etc/flatpak/overrides/global
         [Context]
         filesystems=!host;!home;!~/.ssh;!~/.gnupg;xdg-download:rw
@@ -64,6 +96,16 @@ modules:
         devices=!all;dri
         EOF
 
+        # 7. Windows-Familiar KDE Defaults (Preserve Aurora defaults, add Double-click + Spotlight KRunner)
+        if ! grep -q "SingleClick=false" /etc/xdg/kdeglobals 2>/dev/null; then
+          printf '\n[KDE]\nSingleClick=false\n' >> /etc/xdg/kdeglobals
+        fi
+
+        if ! grep -q "FreeFloating=true" /etc/xdg/krunnerrc 2>/dev/null; then
+          printf '\n[General]\nFreeFloating=true\nRetainPriorSearch=false\n' >> /etc/xdg/krunnerrc
+        fi
+
+        # 8. Default Standard User (No root/wheel)
         cat <<'EOF' > /usr/lib/sysusers.d/lumaklar-familie.conf
         u familie - "Familien-Profil (Lokal)" /home/familie /bin/bash
         EOF
@@ -72,6 +114,7 @@ modules:
         d /var/home/familie 0700 familie familie -
         EOF
 
+        # 9. LumaKlar Utilities
         cat <<'EOF' > /usr/bin/lumaklar-bootlock
         #!/usr/bin/env bash
         set -euo pipefail
@@ -171,11 +214,31 @@ modules:
         JSON
         EOF
 
+        # 10. M365 Office Web-Apps (Lightweight Edge PWAs)
         for app in "outlook|Outlook|mail-client|https://outlook.office.com/mail/" "word|Word|x-office-document|https://www.office.com/launch/word" "excel|Excel|x-office-spreadsheet|https://www.office.com/launch/excel" "powerpoint|PowerPoint|x-office-presentation|https://www.office.com/launch/powerpoint"; do
           IFS="|" read -r id name icon url <<<"$app"
           printf '[Desktop Entry]\nVersion=1.0\nType=Application\nName=%s (M365)\nExec=flatpak run com.microsoft.Edge --app=%s\nIcon=%s\nTerminal=false\nCategories=Office;\n' "$name" "$url" "$icon" > "/usr/share/applications/lumaklar-${id}.desktop"
         done
 
+        # 11. Right-Click Quarantine Menu in KDE Dolphin File Manager
+        cat <<'EOF' > /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
+        [Desktop Entry]
+        Type=Service
+        MimeType=application/x-executable;application/x-sharedlib;application/vnd.appimage;application/x-shellscript;
+        Actions=runSandboxed;runSandboxedNet;
+
+        [Desktop Action runSandboxed]
+        Name=In sicherer Quarantaene starten (Ohne Internet)
+        Icon=security-high
+        Exec=lumaklar-sandbox-run %f
+
+        [Desktop Action runSandboxedNet]
+        Name=In sicherer Quarantaene starten (Mit Internet)
+        Icon=security-medium
+        Exec=lumaklar-sandbox-run --net %f
+        EOF
+
+        # 12. Expanded Automated Test Suite
         cat <<'EOF' > /usr/libexec/lumaklar-run-tests.sh
         #!/usr/bin/env bash
         set -euo pipefail
@@ -206,6 +269,16 @@ modules:
         grep -q "kernel.kptr_restrict = 2" /etc/sysctl.d/99-lumaklar-hardening.conf \
           && pass "Kernel sysctl hardening OK" || fail "Sysctl hardening missing"
 
+        grep -q "DNSOverTLS=opportunistic" /etc/systemd/resolved.conf.d/10-lumaklar-dns.conf \
+          && pass "Quad9 DNS-over-TLS configured" || fail "DNS-over-TLS missing"
+
+        grep -q "AutomaticUpdatePolicy=stage" /etc/rpm-ostreed.conf \
+          && pass "Staged zero-interruption updates configured" || fail "Staged updates missing"
+
+        grep -q "SingleClick=false" /etc/xdg/kdeglobals \
+          && grep -q "FreeFloating=true" /etc/xdg/krunnerrc \
+          && pass "Windows-style double-click + Spotlight KRunner configured" || fail "KDE Windows defaults missing"
+
         grep -q "compression-algorithm = zstd" /etc/systemd/zram-generator.conf \
           && pass "ZRAM zstd OK" || fail "ZRAM invalid"
 
@@ -213,7 +286,7 @@ modules:
           bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
         done
 
-        for d in /usr/share/applications/lumaklar-*.desktop; do
+        for d in /usr/share/applications/lumaklar-*.desktop /usr/share/kio/servicemenus/lumaklar-sandbox.desktop; do
           desktop-file-validate "$d" && pass "Desktop entry OK: $(basename "$d")" || fail "Invalid desktop: $d"
         done
 
@@ -251,14 +324,21 @@ modules:
         EOF
 
         chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh
-        chmod 0644 /etc/plasmalogin.conf.d/autologin.conf /etc/sddm.conf.d/autologin.conf /etc/sysctl.d/99-lumaklar-hardening.conf /etc/systemd/zram-generator.conf /etc/flatpak/overrides/global /usr/lib/sysusers.d/lumaklar-familie.conf /usr/lib/tmpfiles.d/lumaklar-familie.conf /usr/share/applications/lumaklar-*.desktop
+        chmod 0644 \
+          /etc/plasmalogin.conf.d/autologin.conf \
+          /etc/sddm.conf.d/autologin.conf \
+          /etc/sysctl.d/99-lumaklar-hardening.conf \
+          /etc/systemd/resolved.conf.d/10-lumaklar-dns.conf \
+          /etc/rpm-ostreed.conf \
+          /etc/systemd/zram-generator.conf \
+          /etc/flatpak/overrides/global \
+          /etc/xdg/kdeglobals \
+          /etc/xdg/krunnerrc \
+          /usr/lib/sysusers.d/lumaklar-familie.conf \
+          /usr/lib/tmpfiles.d/lumaklar-familie.conf \
+          /usr/share/applications/lumaklar-*.desktop \
+          /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
         systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
-        if dnf -y install mbpfan; then
-          systemctl enable mbpfan.service || true
-          dnf clean all
-        else
-          echo "[INFO] mbpfan skipped (not packaged in current Fedora stream)"
-        fi
 
   - type: default-flatpaks
     configurations:
