@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Service
+Name=LumaKlar Quarantaene
+MimeType=application/x-executable;application/x-sharedlib;application/vnd.appimage;application/x-shellscript;
+Actions=runSandboxed;runSandboxedNet;
+
+[Desktop Action runSandboxed]
+Name=In sicherer Quarantaene starten (Ohne Internet)
+Icon=security-high
+Exec=lumaklar-sandbox-run "%f"
+
+[Desktop Action runSandboxedNet]
+Name=In sicherer Quarantaene starten (Mit Internet)
+Icon=security-medium
+Exec=lumaklar-sandbox-run --net "%f"

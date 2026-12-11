@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+Name=LumaKlar Datei-Roentgenblick
+MimeType=all/allfiles;
+Actions=xrayCheck;
+
+[Desktop Action xrayCheck]
+Name=Datei roentgen (Sicherheits-Ampel)
+Icon=security-high
+Exec=lumaklar-check --gui "%f"

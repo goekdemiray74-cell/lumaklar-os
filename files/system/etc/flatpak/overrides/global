@@ -1,0 +1,5 @@
+[Context]
+filesystems=!host;!home;!~/.ssh;!~/.gnupg;xdg-download:rw
+sockets=wayland;!x11;!fallback-x11
+shared=network;ipc
+devices=!all;dri

@@ -1,5 +1,5 @@
-# LumaKlar OS — GitHub Actions CI: Build, Automated Security Tests & Bootable ISO (v0.3)
-# Updated: 2026-12-11 00:34:00 CET
+# LumaKlar OS — GitHub Actions CI: Build, Automated Security Tests & Bootable ISO (v1.0-rc1)
+# Updated: 2026-12-11 02:02:00 CET
 
 name: Build, Test & Generate ISO
 
@@ -12,6 +12,10 @@ on:
       - "**.svg"
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: lumaklar-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

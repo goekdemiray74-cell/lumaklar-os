@@ -1,0 +1,7 @@
+# Ensure Linux shell scripts & system configs always use LF line endings
+* text=auto
+*.sh text eol=lf
+*.conf text eol=lf
+*.desktop text eol=lf
+files/system/usr/bin/* text eol=lf
+files/system/usr/libexec/* text eol=lf

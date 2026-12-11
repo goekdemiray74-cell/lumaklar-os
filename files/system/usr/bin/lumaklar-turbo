@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+MODE="${1:---status}"
+RAM_KB="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+RAM_MB=$(( RAM_KB / 1024 ))
+KWIN_RC="${XDG_CONFIG_HOME:-$HOME/.config}/kwinrc"
+STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar/turbo.mode"
+mkdir -p "$(dirname "$KWIN_RC")" "$(dirname "$STATE_FILE")"
+
+apply_turbo() {
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwriteconfig6 --file "$KWIN_RC" --group Plugins --key blurEnabled false
+    kwriteconfig6 --file "$KWIN_RC" --group Compositing --key AnimationSpeed 2
+  else
+    printf '\n[Plugins]\nblurEnabled=false\n' >> "$KWIN_RC"
+  fi
+  echo "on" > "$STATE_FILE"
+  echo "LumaKlar Turbo-Klarheitsmodus AKTIVIERT (RAM: ${RAM_MB} MB, Blur aus fuer maximale Lesbarkeit & Geschwindigkeit)."
+}
+
+disable_turbo() {
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwriteconfig6 --file "$KWIN_RC" --group Plugins --key blurEnabled true
+    kwriteconfig6 --file "$KWIN_RC" --group Compositing --key AnimationSpeed 3
+  fi
+  echo "off" > "$STATE_FILE"
+  echo "LumaKlar Standard-Effekte AKTIVIERT (RAM: ${RAM_MB} MB)."
+}
+
+case "$MODE" in
+  --on) apply_turbo ;;
+  --off) disable_turbo ;;
+  --auto)
+    if [[ "$RAM_MB" -gt 0 && "$RAM_MB" -le 6144 ]]; then
+      apply_turbo
+    else
+      disable_turbo
+    fi
+    ;;
+  --status|*)
+    CUR="auto"
+    [[ -f "$STATE_FILE" ]] && CUR="$(cat "$STATE_FILE")"
+    echo "LumaKlar Turbo-Status: $CUR (Erkannter RAM: ${RAM_MB} MB)"
+    ;;
+esac

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Butler rueckgaengig machen
+Comment=Legt alle Dateien der letzten Butler-Sortierung exakt zurueck
+Exec=lumaklar-butler --gui --undo
+Icon=edit-undo
+Terminal=false
+Categories=Utility;

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Downloads aufraeumen (Butler)
+Comment=Sortiert Downloads ordentlich in Ordner (nichts wird geloescht, 1-Klick-Rueckgaengig)
+Exec=lumaklar-butler --gui
+Icon=folder-tidy
+Terminal=false
+Categories=Utility;

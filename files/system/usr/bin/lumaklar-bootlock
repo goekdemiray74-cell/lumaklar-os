@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+CONFS=(/etc/plasmalogin.conf.d/autologin.conf /etc/sddm.conf.d/autologin.conf)
+MODE="${1:-status}"
+run_mv() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    mv -f "$1" "$2"
+  else
+    pkexec mv -f "$1" "$2"
+  fi
+}
+case "$MODE" in
+  off|lock)
+    for c in "${CONFS[@]}"; do
+      [[ -f "$c" ]] && run_mv "$c" "${c}.disabled"
+    done
+    echo "Start-Passwort aktiviert."
+    ;;
+  on|unlock)
+    for c in "${CONFS[@]}"; do
+      [[ -f "${c}.disabled" ]] && run_mv "${c}.disabled" "$c"
+    done
+    echo "Passwortloser Start aktiviert."
+    ;;
+  status|*)
+    if [[ -f "${CONFS[0]}" || -f "${CONFS[1]}" ]]; then
+      echo "Status: Passwortloser Start AKTIV."
+    else
+      echo "Status: Start-Passwort AKTIV."
+    fi
+    ;;
+esac

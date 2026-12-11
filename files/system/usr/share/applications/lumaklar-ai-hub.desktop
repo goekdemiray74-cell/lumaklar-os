@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=LumaKlar KI-Zentrale
+Comment=Opt-in KI-Assistenten (Gemini, ChatGPT, Claude) & geschuetzter KI-Projektordner
+Exec=lumaklar-ai --gui
+Icon=applications-science
+Terminal=false
+Categories=Utility;Development;

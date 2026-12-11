@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Zeitmaschine (Vorheriger Stand)
+Comment=Setzt das Betriebssystem mit 1 Klick auf den vorherigen stabilen Stand zurueck
+Exec=lumaklar-rollback-gui --apply
+Icon=document-revert
+Terminal=false
+Categories=System;Settings;

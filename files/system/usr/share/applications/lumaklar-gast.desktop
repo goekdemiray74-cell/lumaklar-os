@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Spurenlose Gaeste-Kapsel
+Comment=Einweg-Browser ohne Zugriff auf private Dateien — loescht beim Schliessen alle Spuren
+Exec=lumaklar-gast
+Icon=user-identity
+Terminal=false
+Categories=Network;Utility;

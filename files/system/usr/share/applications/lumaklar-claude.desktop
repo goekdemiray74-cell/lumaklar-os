@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Claude KI
+Exec=flatpak run com.microsoft.Edge --app=https://claude.ai/
+Icon=applications-science
+Terminal=false
+Categories=Utility;Network;

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ALLOW_NET=0
+if [[ "${1:-}" == "--net" ]]; then
+  ALLOW_NET=1
+  shift
+fi
+if [[ $# -lt 2 ]]; then
+  echo "Usage: lumaklar-ai-sandbox [--net] <projektordner> <befehl> [args...]" >&2
+  exit 1
+fi
+PROJECT_DIR="$(realpath "$1")"
+shift
+if [[ ! -d "$PROJECT_DIR" ]]; then
+  echo "Projektordner nicht gefunden: $PROJECT_DIR" >&2
+  exit 1
+fi
+BASE_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+if [[ ! -d "$BASE_DIR" || ! -w "$BASE_DIR" ]]; then
+  if [[ -w /tmp ]]; then
+    BASE_DIR="/tmp"
+  else
+    BASE_DIR="$HOME/.cache"
+    mkdir -p "$BASE_DIR"
+  fi
+fi
+AGENT_HOME="$(mktemp -d "${BASE_DIR}/lumaklar-ai-agent.XXXXXX")"
+chmod 0700 "$AGENT_HOME"
+trap 'rm -rf "$AGENT_HOME"' EXIT
+
+BWRAP_ARGS=(
+  --ro-bind /usr /usr
+  --symlink usr/lib /lib
+  --symlink usr/lib64 /lib64
+  --symlink usr/bin /bin
+  --ro-bind /etc/ssl /etc/ssl
+  --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache
+  --proc /proc
+  --dev /dev
+  --cap-drop ALL
+  --unshare-all
+  --die-with-parent
+  --new-session
+  --tmpfs /tmp
+  --bind "$AGENT_HOME" "$HOME"
+  --bind "$PROJECT_DIR" "/workspace"
+  --chdir "/workspace"
+  --clearenv
+  --setenv HOME "$HOME"
+  --setenv PATH "/usr/bin:/bin"
+  --setenv LANG "${LANG:-de_DE.UTF-8}"
+  --setenv LUMAKLAR_AI_SANDBOX "1"
+)
+if [[ "$ALLOW_NET" -eq 1 ]]; then
+  BWRAP_ARGS+=(--share-net --ro-bind /etc/resolv.conf /etc/resolv.conf)
+fi
+bwrap "${BWRAP_ARGS[@]}" "$@"

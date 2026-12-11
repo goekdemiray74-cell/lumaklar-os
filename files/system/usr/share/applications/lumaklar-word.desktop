@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Word (M365)
+Exec=flatpak run com.microsoft.Edge --app=https://www.office.com/launch/word
+Icon=x-office-document
+Terminal=false
+Categories=Office;

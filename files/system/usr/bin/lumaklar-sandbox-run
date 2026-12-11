@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ALLOW_NET=0
+if [[ "${1:-}" == "--net" ]]; then
+  ALLOW_NET=1
+  shift
+fi
+if [[ $# -lt 1 ]]; then
+  echo "Usage: lumaklar-sandbox-run [--net] <executable> [args...]" >&2
+  exit 1
+fi
+TARGET_BIN="$(realpath "$1")"
+shift
+if [[ ! -x "$TARGET_BIN" ]]; then
+  MSG="Datei ist nicht ausfuehrbar: $TARGET_BIN"
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+    kdialog --error "$MSG" || true
+  else
+    echo "$MSG" >&2
+  fi
+  exit 1
+fi
+SANDBOX_BASE="${XDG_RUNTIME_DIR:-/tmp}"
+if [[ ! -d "$SANDBOX_BASE" || ! -w "$SANDBOX_BASE" ]]; then
+  if [[ -w /tmp ]]; then
+    SANDBOX_BASE="/tmp"
+  else
+    SANDBOX_BASE="$HOME/.cache"
+    mkdir -p "$SANDBOX_BASE"
+  fi
+fi
+SANDBOX_HOME="$(mktemp -d "${SANDBOX_BASE}/lumaklar-sandbox.XXXXXX")"
+chmod 0700 "$SANDBOX_HOME"
+trap 'rm -rf "$SANDBOX_HOME"' EXIT
+BWRAP_ARGS=(
+  --ro-bind /usr /usr
+  --symlink usr/lib /lib
+  --symlink usr/lib64 /lib64
+  --symlink usr/bin /bin
+  --ro-bind /etc/fonts /etc/fonts
+  --ro-bind /etc/ssl /etc/ssl
+  --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache
+  --proc /proc
+  --dev /dev
+  --dev-bind /dev/dri /dev/dri
+  --cap-drop ALL
+  --unshare-all
+  --die-with-parent
+  --new-session
+  --tmpfs /tmp
+  --bind "$SANDBOX_HOME" "$HOME"
+  --ro-bind "$TARGET_BIN" "/tmp/target-app"
+  --clearenv
+  --setenv HOME "$HOME"
+  --setenv PATH "/usr/bin:/bin"
+  --setenv LANG "${LANG:-de_DE.UTF-8}"
+  --setenv XDG_DATA_DIRS "/usr/share:/usr/local/share"
+  --setenv QT_QPA_PLATFORM "wayland"
+  --setenv GDK_BACKEND "wayland"
+  --setenv APPIMAGE_EXTRACT_AND_RUN "1"
+  --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)"
+)
+if [[ -n "${WAYLAND_DISPLAY:-}" && -S "/run/user/$(id -u)/${WAYLAND_DISPLAY}" ]]; then
+  BWRAP_ARGS+=(
+    --ro-bind "/run/user/$(id -u)/${WAYLAND_DISPLAY}" "/run/user/$(id -u)/${WAYLAND_DISPLAY}"
+    --setenv WAYLAND_DISPLAY "$WAYLAND_DISPLAY"
+  )
+fi
+if [[ "$ALLOW_NET" -eq 1 ]]; then
+  BWRAP_ARGS+=(--share-net --ro-bind /etc/resolv.conf /etc/resolv.conf)
+fi
+bwrap "${BWRAP_ARGS[@]}" /tmp/target-app "$@"

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+MODE="${1:---status}"
+AI_DIR="$HOME/KI-Projekte"
+AI_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/lumaklar/ai.conf"
+RAM_KB="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+RAM_GB=$(( RAM_KB / 1024 / 1024 ))
+
+case "$MODE" in
+  --setup-workspace)
+    mkdir -p "$AI_DIR" "$(dirname "$AI_CONF")"
+    if [[ "$RAM_GB" -ge 16 ]]; then
+      PROFILE="local-7b-14b-and-cloud"
+    elif [[ "$RAM_GB" -ge 8 ]]; then
+      PROFILE="local-1b-3b-and-cloud"
+    else
+      PROFILE="cloud-pwa-recommended"
+    fi
+    cat > "$AI_CONF" <<CONF
+AI_WORKSPACE=$AI_DIR
+DETECTED_RAM_GB=$RAM_GB
+RECOMMENDED_PROFILE=$PROFILE
+SANDBOX_DEFAULT=on
+CONF
+    echo "KI-Workspace bereit: $AI_DIR (Profil: $PROFILE)"
+    ;;
+  --gui)
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+      CHOICE="$(kdialog --title "LumaKlar KI-Zentrale (100% Opt-in)" --menu "Waehle deinen KI-Assistenten:" \
+        gemini "Google Gemini (Web-App)" \
+        chatgpt "ChatGPT (Web-App)" \
+        claude "Claude (Web-App)" \
+        workspace "KI-Projektordner vorbereiten" 2>/dev/null || true)"
+      case "$CHOICE" in
+        gemini)  flatpak run com.microsoft.Edge --app=https://gemini.google.com/ ;;
+        chatgpt) flatpak run com.microsoft.Edge --app=https://chatgpt.com/ ;;
+        claude)  flatpak run com.microsoft.Edge --app=https://claude.ai/ ;;
+        workspace) "$0" --setup-workspace ;;
+      esac
+    else
+      "$0" --status
+    fi
+    ;;
+  --status|*)
+    echo "LumaKlar KI-Zentrale (Opt-in, Datenschutz-first)"
+    echo "RAM: ${RAM_GB} GB | Container-Runtime: $(command -v podman >/dev/null 2>&1 && echo podman || echo nicht-aktiv) | Agent-Sandbox: lumaklar-ai-sandbox"
+    if [[ "$RAM_GB" -ge 16 ]]; then
+      echo "Empfehlung: Lokale KI-Modelle (7B-14B via Ollama/Podman) + Cloud-Agenten problemlos moeglich."
+    elif [[ "$RAM_GB" -ge 8 ]]; then
+      echo "Empfehlung: Cloud-KI-Apps + leichte lokale Modelle (1B-3B)."
+    else
+      echo "Empfehlung (<=4-7 GB RAM): Schnelle isolierte KI-Web-Apps (Gemini/ChatGPT/Claude) ohne RAM-Ballast."
+    fi
+    ;;
+esac

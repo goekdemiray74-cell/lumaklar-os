@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nullglob
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar"
+LOG_FILE="$STATE_DIR/butler-last-run.tsv"
+TARGET_DIR="$HOME/Downloads"
+GUI_MODE=0
+UNDO_MODE=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dir) TARGET_DIR="$2"; shift 2 ;;
+    --gui) GUI_MODE=1; shift ;;
+    --undo) UNDO_MODE=1; shift ;;
+    *) shift ;;
+  esac
+done
+
+notify_user() {
+  local msg="$1"
+  echo "$msg"
+  if [[ "$GUI_MODE" -eq 1 && -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+    kdialog --title "LumaKlar Schreibtisch-Butler" --msgbox "$msg" || true
+  fi
+}
+
+if [[ "$UNDO_MODE" -eq 1 ]]; then
+  if [[ ! -f "$LOG_FILE" ]]; then
+    notify_user "Keine letzte Butler-Aktion zum Rueckgaengigmachen gefunden."
+    exit 0
+  fi
+  RESTORED=0
+  mapfile -t LINES < "$LOG_FILE"
+  idx=$(( ${#LINES[@]} - 1 ))
+  while [[ "$idx" -ge 0 ]]; do
+    IFS=$'\t' read -r src dst <<<"${LINES[$idx]}"
+    if [[ -n "${dst:-}" && -f "$dst" && ! -e "$src" ]]; then
+      mkdir -p "$(dirname "$src")"
+      mv "$dst" "$src"
+      RESTORED=$((RESTORED + 1))
+    fi
+    idx=$((idx - 1))
+  done
+  rm -f "$LOG_FILE"
+  notify_user "Rueckgaengig abgeschlossen: $RESTORED Datei(en) exakt zurueckgelegt."
+  exit 0
+fi
+
+if [[ ! -d "$TARGET_DIR" ]]; then
+  notify_user "Ordner nicht gefunden: $TARGET_DIR"
+  exit 1
+fi
+
+mkdir -p "$STATE_DIR"
+TMP_LOG="$(mktemp "${STATE_DIR}/butler.XXXXXX")"
+MOVED=0
+
+for item in "$TARGET_DIR"/*; do
+  [[ -f "$item" ]] || continue
+  fname="$(basename "$item")"
+  lower="$(echo "$fname" | tr '[:upper:]' '[:lower:]')"
+  # Never touch active downloads or hidden files
+  [[ "$fname" == .* ]] && continue
+  [[ "$lower" =~ \.(part|crdownload|tmp|download)$ ]] && continue
+
+  cat_dir=""
+  case "$lower" in
+    *.pdf|*.doc|*.docx|*.odt|*.txt|*.rtf|*.md|*.xls|*.xlsx|*.ods|*.csv|*.ppt|*.pptx|*.odp)
+      cat_dir="Dokumente & PDFs" ;;
+    *.jpg|*.jpeg|*.png|*.gif|*.webp|*.svg|*.heic|*.bmp|*.tiff)
+      cat_dir="Bilder & Fotos" ;;
+    *.mp4|*.mkv|*.mov|*.avi|*.webm|*.mp3|*.wav|*.flac|*.ogg|*.m4a)
+      cat_dir="Videos & Audio" ;;
+    *.zip|*.tar|*.gz|*.bz2|*.xz|*.7z|*.rar|*.zst)
+      cat_dir="Archive" ;;
+    *.exe|*.msi|*.appimage|*.deb|*.rpm|*.flatpakref|*.iso|*.dmg|*.sh)
+      cat_dir="Programme & Installer" ;;
+    *)
+      continue ;;
+  esac
+
+  dest_folder="$TARGET_DIR/$cat_dir"
+  mkdir -p "$dest_folder"
+  dest_path="$dest_folder/$fname"
+  if [[ -e "$dest_path" ]]; then
+    dest_path="$dest_folder/$(date +%Y%m%d-%H%M%S)_$fname"
+  fi
+  mv "$item" "$dest_path"
+  printf '%s\t%s\n' "$item" "$dest_path" >> "$TMP_LOG"
+  MOVED=$((MOVED + 1))
+done
+
+if [[ "$MOVED" -gt 0 ]]; then
+  mv -f "$TMP_LOG" "$LOG_FILE"
+  notify_user "Aufgeraeumt! $MOVED Datei(en) ordentlich sortiert (nichts geloescht). Mit 'lumaklar-butler --undo' jederzeit rueckgaengig machbar."
+else
+  rm -f "$TMP_LOG"
+  notify_user "Alles bereits ordentlich — keine neuen Dateien zum Sortieren in $TARGET_DIR."
+fi

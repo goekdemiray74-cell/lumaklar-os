@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+MODE="${1:---status}"
+case "$MODE" in
+  --apply)
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+      kdialog --title "LumaKlar Zeitmaschine" --warningyesno \
+        "Moechtest du das System auf den vorherigen stabilen Stand zuruecksetzen?\nDeine persoenlichen Dateien bleiben vollstaendig erhalten. Der Wechsel greift beim naechsten Neustart." || exit 0
+    fi
+    if command -v rpm-ostree >/dev/null 2>&1; then
+      if [[ "$(id -u)" -eq 0 ]]; then
+        rpm-ostree rollback
+      else
+        pkexec rpm-ostree rollback
+      fi
+      echo "Rollback vorbereitet — beim naechsten Neustart wird der vorherige Stand geladen."
+    else
+      echo "rpm-ostree ist in dieser Umgebung nicht aktiv." >&2
+      exit 1
+    fi
+    ;;
+  --status|*)
+    echo "LumaKlar Zeitmaschine (OSTree-Status):"
+    if command -v rpm-ostree >/dev/null 2>&1; then
+      rpm-ostree status 2>/dev/null || echo "Hinweis: OSTree-Daemon laeuft nur im gebooteten Live-/Install-System."
+    else
+      echo "rpm-ostree nicht gefunden."
+    fi
+    ;;
+esac

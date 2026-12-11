@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+MODE="${1:---status}"
+PRODUCT="Unbekannt"
+[[ -r /sys/class/dmi/id/product_name ]] && PRODUCT="$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo Unbekannt)"
+case "$MODE" in
+  --wifi)
+    if command -v ujust >/dev/null 2>&1; then
+      echo "Starte Aurora Broadcom-WLAN-Einrichtung (ujust configure-broadcom-wl)..."
+      exec ujust configure-broadcom-wl
+    else
+      echo "ujust nicht verfuegbar." >&2
+      exit 1
+    fi
+    ;;
+  --status|*)
+    echo "LumaKlar Hardware-Check"
+    echo "Geraet: $PRODUCT"
+    if [[ "$PRODUCT" == *MacBookAir* ]]; then
+      echo "Hinweis MacBook Air erkannt: Fuer Broadcom BCM4360 WLAN einmalig 'lumaklar-macbook-helper --wifi' ausfuehren."
+    fi
+    ;;
+esac

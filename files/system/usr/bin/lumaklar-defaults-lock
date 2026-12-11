@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+MODE="${1:-status}"
+MIME_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list"
+VAULT_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar"
+VAULT_FILE="$VAULT_DIR/mimeapps.vault.list"
+case "$MODE" in
+  save)
+    mkdir -p "$(dirname "$MIME_FILE")" "$VAULT_DIR"
+    [[ -f "$MIME_FILE" ]] || printf '[Default Applications]\n' > "$MIME_FILE"
+    cp -f "$MIME_FILE" "$VAULT_FILE"
+    echo "Standard-Apps im Tresor gesichert: $VAULT_FILE"
+    ;;
+  restore)
+    if [[ ! -f "$VAULT_FILE" ]]; then
+      echo "Kein Standard-Apps-Tresor gefunden. Zuerst 'lumaklar-defaults-lock save' ausfuehren." >&2
+      exit 1
+    fi
+    mkdir -p "$(dirname "$MIME_FILE")"
+    cp -f "$VAULT_FILE" "$MIME_FILE"
+    echo "Standard-Apps aus dem Tresor wiederhergestellt."
+    ;;
+  status|*)
+    if [[ -f "$VAULT_FILE" ]]; then
+      echo "Tresor AKTIV: $VAULT_FILE"
+    else
+      echo "Tresor noch leer (mit 'lumaklar-defaults-lock save' sichern)."
+    fi
+    ;;
+esac

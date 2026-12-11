@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+GUI_MODE=0
+if [[ "${1:-}" == "--gui" ]]; then
+  GUI_MODE=1
+  shift
+fi
+if [[ $# -lt 1 ]]; then
+  echo "Usage: lumaklar-check [--gui] <datei>" >&2
+  exit 1
+fi
+TARGET="$(realpath "$1")"
+if [[ ! -f "$TARGET" ]]; then
+  echo "Datei nicht gefunden: $TARGET" >&2
+  exit 1
+fi
+BASENAME="$(basename "$TARGET")"
+LOWER_NAME="$(echo "$BASENAME" | tr '[:upper:]' '[:lower:]')"
+SIZE_BYTES="$(stat -c%s "$TARGET" 2>/dev/null || echo 0)"
+MIME_TYPE="$(file --brief --mime-type "$TARGET" 2>/dev/null || echo unknown)"
+SHA256="$(sha256sum "$TARGET" | awk '{print $1}')"
+
+LEVEL="GRUEN"
+REASONS=()
+
+# Check 1: Disguised double extension (e.g. Rechnung.pdf.exe, Foto.jpg.sh)
+if [[ "$LOWER_NAME" =~ \.(pdf|jpe?g|png|docx?|xlsx?|pptx?|txt|mp3|mp4)\.(exe|msi|bat|cmd|scr|vbs|js|sh|bash|run|bin|appimage|elf|ps1)$ ]]; then
+  LEVEL="ROT"
+  REASONS+=("Getarnte Doppel-Endung erkannt ($BASENAME) - typischer Phishing-/Malware-Trick!")
+fi
+
+# Check 2: Harmless extension vs. executable MIME type mismatch
+if [[ "$LOWER_NAME" =~ \.(pdf|jpe?g|png|gif|txt|docx|xlsx|pptx|mp3|mp4)$ ]] && \
+   [[ "$MIME_TYPE" =~ ^(application/x-executable|application/x-pie-executable|application/x-sharedlib|application/x-dosexec|text/x-shellscript)$ ]]; then
+  LEVEL="ROT"
+  REASONS+=("Dateityp-Luege: Endung wirkt harmlos, Inhalt ist aber ausfuehrbarer Code ($MIME_TYPE)!")
+fi
+
+# Check 3: Dangerous shell/script patterns in small text files
+if [[ "$MIME_TYPE" == text/* ]] && [[ "$SIZE_BYTES" -le 2097152 ]]; then
+  if grep -qiE '(curl|wget)[[:space:]][^|]*\|[[:space:]]*(ba)?sh|rm[[:space:]]+-rf[[:space:]]+/|base64[[:space:]]+-d[[:space:]]*\|' "$TARGET" 2>/dev/null; then
+    LEVEL="ROT"
+    REASONS+=("Verdaechtiges Skript-Muster erkannt (Nachladen/Ausfuehren oder destruktiver Befehl).")
+  fi
+fi
+
+# Check 4: Medium risk (executables, Windows installers, macro Office docs)
+if [[ "$LEVEL" != "ROT" ]]; then
+  if [[ "$LOWER_NAME" =~ \.(exe|msi|appimage|sh|bash|run|bat|cmd|ps1|docm|xlsm|pptm)$ ]] || \
+     [[ "$MIME_TYPE" =~ ^(application/x-executable|application/x-pie-executable|application/x-dosexec|text/x-shellscript)$ ]] || \
+     [[ -x "$TARGET" ]]; then
+    LEVEL="GELB"
+    REASONS+=("Ausfuehrbare Datei oder Makro-Dokument ($MIME_TYPE).")
+  fi
+fi
+
+if [[ ${#REASONS[@]} -eq 0 ]]; then
+  REASONS+=("Keine Auffaelligkeiten erkannt (Dateityp passt zur Endung).")
+fi
+
+case "$LEVEL" in
+  ROT)   ADVICE="NICHT direkt oeffnen! Falls unbedingt noetig, nur per Rechtsklick in der Quarantaene (ohne Internet) pruefen." ;;
+  GELB)  ADVICE="Nur oeffnen, wenn die Quelle vertrauenswuerdig ist — oder sicher in der LumaKlar-Quarantaene starten." ;;
+  *)     ADVICE="Unauffaellig. Kann normal geoeffnet werden." ;;
+esac
+
+REPORT="LumaKlar Datei-Roentgenblick
+Datei: $BASENAME
+AMPEL: $LEVEL
+Echter Typ: $MIME_TYPE ($SIZE_BYTES Bytes)
+SHA256: ${SHA256:0:16}...
+Befund: $(IFS='; '; echo "${REASONS[*]}")
+Empfehlung: $ADVICE"
+
+echo "$REPORT"
+
+if [[ "$GUI_MODE" -eq 1 && -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+  case "$LEVEL" in
+    ROT)  kdialog --title "LumaKlar Sicherheits-Ampel: ROT" --error "$REPORT" || true ;;
+    GELB) kdialog --title "LumaKlar Sicherheits-Ampel: GELB" --sorry "$REPORT" || true ;;
+    *)    kdialog --title "LumaKlar Sicherheits-Ampel: GRUEN" --msgbox "$REPORT" || true ;;
+  esac
+fi

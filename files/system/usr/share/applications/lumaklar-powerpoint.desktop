@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=PowerPoint (M365)
+Exec=flatpak run com.microsoft.Edge --app=https://www.office.com/launch/powerpoint
+Icon=x-office-presentation
+Terminal=false
+Categories=Office;
