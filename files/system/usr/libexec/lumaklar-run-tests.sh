@@ -4,6 +4,11 @@ PASS=0
 FAIL=0
 pass() { echo "[PASS] $1"; PASS=$((PASS + 1)); }
 fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
+# Bash-native substring check: avoids piping captured command output into
+# `grep -q`, which can SIGPIPE the writer (grep -q exits as soon as it
+# matches) and trip `set -o pipefail` with a false failure even though the
+# pattern was present.
+contains() { [[ "$1" == *"$2"* ]]; }
 
 for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-pur lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox lumaklar-ai-bridge; do
   command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
@@ -62,10 +67,31 @@ python3 -m py_compile /usr/libexec/lumaklar-ai-bridge.py \
 # crashes with a raw Python traceback when there is no graphical session -
 # it must fail gracefully with a clear German message instead.
 BRIDGE_STATUS_OUT="$(su -s /bin/bash familie -c "lumaklar-ai-bridge status" 2>&1 || true)"
-if echo "$BRIDGE_STATUS_OUT" | grep -qi "traceback"; then
+if contains "${BRIDGE_STATUS_OUT,,}" "traceback"; then
   fail "lumaklar-ai-bridge crashed instead of degrading gracefully: $BRIDGE_STATUS_OUT"
 else
   pass "lumaklar-ai-bridge degrades gracefully without a graphical session"
+fi
+
+# click/type must stay refused (pending the security redesign) both via the
+# bash wrapper and when the Python script is invoked directly, so a bypass
+# of one entry point can't silently re-enable them.
+BRIDGE_CLICK_RC=0
+su -s /bin/bash familie -c "lumaklar-ai-bridge click 0.0" >/tmp/bridge_click_out 2>&1 || BRIDGE_CLICK_RC=$?
+BRIDGE_CLICK_OUT="$(cat /tmp/bridge_click_out)"; rm -f /tmp/bridge_click_out
+if [[ "$BRIDGE_CLICK_RC" -ne 0 ]] && contains "$BRIDGE_CLICK_OUT" "deaktiviert"; then
+  pass "lumaklar-ai-bridge click refused via wrapper"
+else
+  fail "lumaklar-ai-bridge click was NOT refused (rc=$BRIDGE_CLICK_RC): $BRIDGE_CLICK_OUT"
+fi
+
+BRIDGE_PY_CLICK_RC=0
+su -s /bin/bash familie -c "python3 /usr/libexec/lumaklar-ai-bridge.py click 0.0" >/tmp/bridge_py_click_out 2>&1 || BRIDGE_PY_CLICK_RC=$?
+BRIDGE_PY_CLICK_OUT="$(cat /tmp/bridge_py_click_out)"; rm -f /tmp/bridge_py_click_out
+if [[ "$BRIDGE_PY_CLICK_RC" -ne 0 ]] && contains "$BRIDGE_PY_CLICK_OUT" "deaktiviert"; then
+  pass "lumaklar-ai-bridge.py click refused even when called directly"
+else
+  fail "lumaklar-ai-bridge.py click was NOT refused (rc=$BRIDGE_PY_CLICK_RC): $BRIDGE_PY_CLICK_OUT"
 fi
 
 for d in /usr/share/applications/lumaklar-*.desktop; do
@@ -85,8 +111,9 @@ done
 
 id familie >/dev/null 2>&1 || systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
 FAM_UID="$(id -u familie 2>/dev/null || echo 0)"
-[[ "$FAM_UID" -ge 1000 ]] && ! id -nG familie | grep -qw wheel \
-  && pass "Standard user 'familie' has regular desktop UID ($FAM_UID >= 1000, non-wheel)" || fail "User 'familie' UID/group invalid (uid=$FAM_UID)"
+FAM_GROUPS=" $(id -nG familie 2>&1 || true) "
+[[ "$FAM_UID" -ge 1000 ]] && [[ "$FAM_GROUPS" != *" wheel "* ]] \
+  && pass "Standard user 'familie' has regular desktop UID ($FAM_UID >= 1000, non-wheel)" || fail "User 'familie' UID/group invalid (uid=$FAM_UID, groups=$FAM_GROUPS)"
 
 mkdir -p /var/home/familie /home/familie
 chown -R familie:familie /var/home/familie /home/familie 2>/dev/null || chown -R familie:familie /home/familie
@@ -112,7 +139,7 @@ printf '#!/usr/bin/env bash\n[[ -f "$HOME/Dokumente/steuer.txt" || -f "$HOME/.ss
 chmod 0755 /tmp/probe.sh
 OUT="$(su -s /bin/bash familie -c "lumaklar-sandbox-run /tmp/probe.sh" 2>&1 || true)"
 rm -f /tmp/probe.sh /home/familie/Dokumente/steuer.txt /home/familie/.ssh/id_rsa
-echo "$OUT" | grep -q "ISOLATED_OK" && pass "Bubblewrap quarantine blocked Dokumente/.ssh leak & set AppImage env" || fail "Quarantine failed: $OUT"
+contains "$OUT" "ISOLATED_OK" && pass "Bubblewrap quarantine blocked Dokumente/.ssh leak & set AppImage env" || fail "Quarantine failed: $OUT"
 
 LEFTOVERS="$( (find /tmp -maxdepth 1 -name 'lumaklar-sandbox.*' 2>/dev/null; [[ -d /home/familie/.cache ]] && find /home/familie/.cache -maxdepth 1 -name 'lumaklar-sandbox.*' 2>/dev/null || true) | wc -l )"
 [[ "$LEFTOVERS" -eq 0 ]] && pass "Sandbox temp dir cleaned up after exit (no exec/trap leak)" || fail "Sandbox left $LEFTOVERS temp dir(s) behind"
@@ -123,13 +150,13 @@ echo "Hallo Familie" > /tmp/notiz.txt
 CHECK_RED="$(lumaklar-check /tmp/Rechnung.pdf.exe 2>&1 || true)"
 CHECK_GRN="$(lumaklar-check /tmp/notiz.txt 2>&1 || true)"
 rm -f /tmp/Rechnung.pdf.exe /tmp/notiz.txt
-echo "$CHECK_RED" | grep -q "AMPEL: ROT" && echo "$CHECK_GRN" | grep -q "AMPEL: GRUEN" \
+contains "$CHECK_RED" "AMPEL: ROT" && contains "$CHECK_GRN" "AMPEL: GRUEN" \
   && pass "lumaklar-check detected fake double-extension (ROT) and safe text (GRUEN)" || fail "lumaklar-check failed: RED=$CHECK_RED GRN=$CHECK_GRN"
 
 # v0.4 Functional Test 2: Spurenlose Gaeste-Kapsel dry-run + cleanup
 GAST_OUT="$(su -s /bin/bash familie -c "lumaklar-gast --dry-run" 2>&1 || true)"
 GAST_LEFTOVERS="$( (find /tmp -maxdepth 1 -name 'lumaklar-gast.*' 2>/dev/null; [[ -d /home/familie/.cache ]] && find /home/familie/.cache -maxdepth 1 -name 'lumaklar-gast.*' 2>/dev/null || true) | wc -l )"
-echo "$GAST_OUT" | grep -q "GUEST_CAPSULE_READY:" && [[ "$GAST_LEFTOVERS" -eq 0 ]] \
+contains "$GAST_OUT" "GUEST_CAPSULE_READY:" && [[ "$GAST_LEFTOVERS" -eq 0 ]] \
   && pass "lumaklar-gast ephemeral guest capsule ready & zero leftovers" || fail "lumaklar-gast failed: $GAST_OUT (leftovers=$GAST_LEFTOVERS)"
 
 # v0.4 Functional Test 3: Schreibtisch-Butler sort + 1-click --undo + skips active downloads
@@ -153,7 +180,7 @@ rm -rf "$BDIR"
 
 # v0.4 Functional Test 4: MacBook Air Hardware-Helper
 MACBOOK_OUT="$(lumaklar-macbook-helper --status 2>&1 || true)"
-echo "$MACBOOK_OUT" | grep -q "LumaKlar Hardware-Check" \
+contains "$MACBOOK_OUT" "LumaKlar Hardware-Check" \
   && pass "lumaklar-macbook-helper --status OK" || fail "lumaklar-macbook-helper failed: $MACBOOK_OUT"
 
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
@@ -163,20 +190,20 @@ grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \
 
 # v0.5 Functional Test 6: Alte-Hardware-Turbo & Pur-Modus
 TURBO_OUT="$(su -s /bin/bash familie -c "lumaklar-turbo --on && lumaklar-turbo --status && lumaklar-turbo --off" 2>&1 || true)"
-echo "$TURBO_OUT" | grep -q "Turbo-Status: on" \
+contains "$TURBO_OUT" "Turbo-Status: on" \
   && pass "lumaklar-turbo toggle OK" || fail "lumaklar-turbo failed: $TURBO_OUT"
 PUR_OFF_OUT="$(su -s /bin/bash familie -c "lumaklar-pur --pur && lumaklar-pur --status" 2>&1 || true)"
 PUR_ON_OUT="$(su -s /bin/bash familie -c "lumaklar-pur --komfort && lumaklar-pur --status" 2>&1 || true)"
-echo "$PUR_OFF_OUT" | grep -q "AI_HUB=off" \
-  && echo "$PUR_ON_OUT" | grep -q "AI_HUB=on" \
+contains "$PUR_OFF_OUT" "AI_HUB=off" \
+  && contains "$PUR_ON_OUT" "AI_HUB=on" \
   && pass "lumaklar-pur opt-in switch (PUR <-> KOMFORT) OK" || fail "lumaklar-pur failed: OFF=$PUR_OFF_OUT ON=$PUR_ON_OUT"
 
 # v0.5 Functional Test 7: Zeitmaschine status & KI-Zentrale workspace setup
 ROLLBACK_OUT="$(lumaklar-rollback-gui --status 2>&1 || true)"
-echo "$ROLLBACK_OUT" | grep -q "LumaKlar Zeitmaschine" \
+contains "$ROLLBACK_OUT" "LumaKlar Zeitmaschine" \
   && pass "lumaklar-rollback-gui --status OK" || fail "lumaklar-rollback-gui failed: $ROLLBACK_OUT"
 AI_STATUS_OUT="$(su -s /bin/bash familie -c "lumaklar-ai --setup-workspace && lumaklar-ai --status" 2>&1 || true)"
-echo "$AI_STATUS_OUT" | grep -q "LumaKlar KI-Zentrale" \
+contains "$AI_STATUS_OUT" "LumaKlar KI-Zentrale" \
   && [[ -d /home/familie/KI-Projekte && -f /home/familie/.config/lumaklar/ai.conf ]] \
   && pass "lumaklar-ai workspace & profile recommendation OK" || fail "lumaklar-ai failed: $AI_STATUS_OUT"
 
@@ -190,7 +217,7 @@ chown -R familie:familie "$AI_PROJ" /home/familie
 AI_SB_OUT="$(su -s /bin/bash familie -c "lumaklar-ai-sandbox '$AI_PROJ' /usr/bin/bash -c '[[ -f \"\$HOME/Dokumente/steuer.txt\" || -f \"\$HOME/.ssh/id_rsa\" ]] && echo AI_LEAK && exit 2; echo AI_WORK_OK > /workspace/agent_out.txt; echo AI_SANDBOX_OK'" 2>&1 || true)"
 rm -f /home/familie/Dokumente/steuer.txt /home/familie/.ssh/id_rsa
 AI_LEFTOVERS="$( (find /tmp -maxdepth 1 -name 'lumaklar-ai-agent.*' 2>/dev/null; [[ -d /home/familie/.cache ]] && find /home/familie/.cache -maxdepth 1 -name 'lumaklar-ai-agent.*' 2>/dev/null || true) | wc -l )"
-if echo "$AI_SB_OUT" | grep -q "AI_SANDBOX_OK" && grep -q "AI_WORK_OK" "$AI_PROJ/agent_out.txt" && [[ "$AI_LEFTOVERS" -eq 0 ]]; then
+if contains "$AI_SB_OUT" "AI_SANDBOX_OK" && grep -q "AI_WORK_OK" "$AI_PROJ/agent_out.txt" && [[ "$AI_LEFTOVERS" -eq 0 ]]; then
   pass "lumaklar-ai-sandbox allowed /workspace write, blocked private files & cleaned up"
 else
   fail "lumaklar-ai-sandbox failed: $AI_SB_OUT (leftovers=$AI_LEFTOVERS)"

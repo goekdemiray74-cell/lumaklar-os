@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
-# LumaKlar OS - AT-SPI2 Agent Bridge (v0.1, proof of concept)
+# LumaKlar OS - AT-SPI2 Agent Bridge (v0.1, proof of concept, read-only)
 #
 # Reads the accessible UI tree of the currently FOCUSED application window
 # via AT-SPI2 (the same accessibility API screen readers use) and prints it
-# as JSON: role, name, state, on-screen position. An agent can then act on
-# real UI elements by their id instead of parsing screenshots and guessing
-# pixel coordinates.
+# as JSON: role, name, state, on-screen position - as an alternative to
+# parsing screenshots and guessing pixel coordinates.
 #
-# Element "id" is the AT-SPI child-index path from the window root, e.g.
-# "0.2.1". It is re-resolved fresh from a freshly-fetched active window on
-# every call - nothing is cached between invocations, so acting on a stale
-# id from an old UI state fails loudly instead of clicking the wrong thing.
+# `click`/`type` are disabled (see cmd_click/cmd_type below) until a
+# redesign closes three gaps found in review: AT-SPI's ACTIVE state is
+# self-reported by each app and not verified against the compositor, so a
+# malicious process can spoof it; hidden UI content (e.g. an aria-label or
+# off-screen text in a web page) could inject instructions into whatever
+# reads the tree; and several seconds pass between reading an element's
+# index path and acting on it, long enough for the UI to change under it.
+# Only `dump` (read the tree) and `status` are enabled.
 #
 # Each invocation is a new short-lived process (started by the
 # usr/bin/lumaklar-ai-bridge wrapper, which also handles the PUR-mode
-# check, the on-screen notification and the audit log). There is no
-# background daemon.
-#
-# Only ever targets the window the user is currently looking at (AT-SPI
-# "ACTIVE" state) - it will not silently act on a background window.
+# check). There is no background daemon.
 
 import sys
 import os
@@ -128,21 +127,6 @@ def _walk(node, Atspi, path, out, max_depth, depth=0):
         _walk(child, Atspi, path + [i], out, max_depth, depth + 1)
 
 
-def _resolve(frame, dotted_id):
-    if dotted_id in ("root", ""):
-        return frame
-    node = frame
-    for part in dotted_id.split("."):
-        try:
-            idx = int(part)
-            node = node.get_child_at_index(idx) if node is not None else None
-        except Exception:
-            node = None
-        if node is None:
-            _fail(f"Element-ID '{dotted_id}' existiert nicht mehr im aktuellen Fenster. Erst 'dump' erneut ausfuehren.")
-    return node
-
-
 def cmd_dump(args):
     Atspi = _load_atspi()
     app_name, frame = _active_frame(Atspi)
@@ -153,41 +137,24 @@ def cmd_dump(args):
     print(json.dumps({"app": app_name, "elements": nodes}, ensure_ascii=False, indent=2))
 
 
+# click/type are disabled pending a redesign - see usr/bin/lumaklar-ai-bridge
+# for the reasons (spoofable window focus, prompt injection via UI content,
+# TOCTOU race between reading and acting on an element). Refusing here too,
+# not just in the bash wrapper, so calling this script directly can't bypass
+# the block.
+_DISABLED_MSG = (
+    "'{0}' ist vorerst deaktiviert (ungeloeste Sicherheitsluecken: "
+    "faelschbarer Fenster-Fokus, Prompt-Injection ueber UI-Inhalte, "
+    "TOCTOU-Race). Nur 'dump' und 'status' sind verfuegbar."
+)
+
+
 def cmd_click(args):
-    if not args:
-        _fail("Usage: lumaklar-ai-bridge click <element-id>")
-    Atspi = _load_atspi()
-    app_name, frame = _active_frame(Atspi)
-    if frame is None:
-        _fail("Keine aktive, barrierefreie Anwendung gefunden. Erst 'dump' ausfuehren.")
-    node = _resolve(frame, args[0])
-    try:
-        action = node.get_action_iface()
-    except Exception:
-        action = None
-    if not action or action.get_n_actions() < 1:
-        _fail("Element unterstuetzt keine Aktion (kein klickbarer Button/Link).")
-    action.do_action(0)
-    print(f"OK: Aktion ausgefuehrt auf '{args[0]}' in {app_name}")
+    _fail(_DISABLED_MSG.format("click"))
 
 
 def cmd_type(args):
-    if not args:
-        _fail("Usage: lumaklar-ai-bridge type <element-id> <text>")
-    Atspi = _load_atspi()
-    app_name, frame = _active_frame(Atspi)
-    if frame is None:
-        _fail("Keine aktive, barrierefreie Anwendung gefunden. Erst 'dump' ausfuehren.")
-    node = _resolve(frame, args[0])
-    text = args[1] if len(args) > 1 else ""
-    try:
-        editable = node.get_editable_text_iface()
-    except Exception:
-        editable = None
-    if not editable:
-        _fail("Element ist kein Textfeld (EditableText wird nicht unterstuetzt).")
-    editable.set_text_contents(text)
-    print(f"OK: Text gesetzt auf '{args[0]}' in {app_name}")
+    _fail(_DISABLED_MSG.format("type"))
 
 
 def cmd_status(args):

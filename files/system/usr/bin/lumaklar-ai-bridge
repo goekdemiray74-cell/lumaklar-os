@@ -2,9 +2,7 @@
 set -euo pipefail
 
 CONF_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/lumaklar/features.conf"
-LOG_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar/ai-bridge.log"
 BRIDGE_PY="/usr/libexec/lumaklar-ai-bridge.py"
-mkdir -p "$(dirname "$LOG_FILE")"
 
 if [[ -f "$CONF_FILE" ]] && grep -q "^AI_HUB=off$" "$CONF_FILE" 2>/dev/null; then
   echo "AT-SPI-Bruecke ist im PUR-Modus deaktiviert (einschalten mit 'lumaklar-pur --komfort')." >&2
@@ -14,20 +12,16 @@ fi
 MODE="${1:-status}"
 [[ $# -gt 0 ]] && shift
 
-# click/type can change real application state, so: log it (never the typed
-# text itself - that could be a password) and show a visible notification,
-# so an agent never silently controls the desktop without a trace.
+# click/type are disabled pending a redesign (unsafe on Wayland as built):
+# no compositor-verified focus (STATE_ACTIVE is self-reported and spoofable
+# by any process on the a11y bus), no protection against indirect prompt
+# injection via hidden UI-tree content (aria-label/tooltips/off-screen
+# text in a browser or mail client), and a TOCTOU gap between reading an
+# element's index path and acting on it seconds later. Only the read-only
+# dump/status commands are enabled until those are fixed.
 if [[ "$MODE" == "click" || "$MODE" == "type" ]]; then
-  TARGET="$(python3 "$BRIDGE_PY" status 2>/dev/null | sed -n 's/^AT-SPI-Bus OK\. Aktives Fenster: //p')"
-  if [[ "$MODE" == "type" ]]; then
-    DETAIL="element=${1:-?} (Text nicht geloggt)"
-  else
-    DETAIL="element=${1:-?}"
-  fi
-  printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$MODE" "${TARGET:-unbekannt}" "$DETAIL" >> "$LOG_FILE"
-  if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
-    kdialog --title "LumaKlar KI-Bruecke" --passivepopup "Agent steuert jetzt: ${TARGET:-unbekannte App}" 4 || true
-  fi
+  echo "AT-SPI-Bruecke: '$MODE' ist vorerst deaktiviert (ungeloeste Sicherheitsluecken: faelschbarer Fenster-Fokus, Prompt-Injection ueber UI-Inhalte, TOCTOU-Race). Nur 'dump' und 'status' sind verfuegbar." >&2
+  exit 1
 fi
 
 exec python3 "$BRIDGE_PY" "$MODE" "$@"
