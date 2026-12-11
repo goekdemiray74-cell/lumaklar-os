@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
-# LumaKlar OS — BlueBuild v1 Recipe (v0.4 Smart Family Innovations + Audited Hardening)
-# Updated: 2026-12-11 01:35:00 CET
-# Base: Universal Blue Aurora (Codecs, Hardware-Polish, ujust Broadcom-WLAN helper)
+# LumaKlar OS — BlueBuild v1 Recipe (v0.5 Ultra-Robust & AI-Ready Family OS)
+# Updated: 2026-12-11 01:44:00 CET
+# Base: Universal Blue Aurora (Codecs, Hardware-Polish, Podman/Distrobox, ujust Broadcom-WLAN helper)
 # Target: MacBook Air Early 2015 + Standard Windows PCs (x86_64)
 
 ---
@@ -18,6 +18,7 @@ modules:
         - zram-generator
         - desktop-file-utils
         - file
+        - jq
 
   - type: script
     snippets:
@@ -103,16 +104,18 @@ modules:
         sockets=wayland;fallback-x11;pulseaudio
         EOF
 
-        # 7. Windows-Familiar KDE Defaults via kwriteconfig6 (no duplicate INI sections) + smooth KWallet auto-login UX
+        # 7. Windows-Familiar KDE Defaults via kwriteconfig6 (no duplicate INI sections) + smooth KWallet auto-login + Mouse/Trackpad scroll split
         if command -v kwriteconfig6 >/dev/null 2>&1; then
           kwriteconfig6 --file /etc/xdg/kdeglobals --group KDE --key SingleClick false
           kwriteconfig6 --file /etc/xdg/krunnerrc --group General --key FreeFloating true
           kwriteconfig6 --file /etc/xdg/krunnerrc --group General --key RetainPriorSearch false
           kwriteconfig6 --file /etc/xdg/kwalletrc --group Wallet --key "First Use" false
+          kwriteconfig6 --file /etc/xdg/kcminputrc --group Mouse --key NaturalScroll false
         else
           grep -q "SingleClick=false" /etc/xdg/kdeglobals 2>/dev/null || printf '\n[KDE]\nSingleClick=false\n' >> /etc/xdg/kdeglobals
           grep -q "FreeFloating=true" /etc/xdg/krunnerrc 2>/dev/null || printf '\n[General]\nFreeFloating=true\nRetainPriorSearch=false\n' >> /etc/xdg/krunnerrc
           grep -q "First Use=false" /etc/xdg/kwalletrc 2>/dev/null || printf '\n[Wallet]\nFirst Use=false\n' >> /etc/xdg/kwalletrc
+          grep -q "NaturalScroll=false" /etc/xdg/kcminputrc 2>/dev/null || printf '\n[Mouse]\nNaturalScroll=false\n' >> /etc/xdg/kcminputrc
         fi
 
         # 8. Default Standard User with Regular Desktop UID (>= 1000, non-wheel, unlocked for passwordless autologin)
@@ -508,6 +511,284 @@ modules:
         esac
         EOF
 
+        # 9f. LumaKlar v0.5: Standard-Apps-Tresor (lumaklar-defaults-lock — schuetzt gegen Update-Resets)
+        cat <<'EOF' > /usr/bin/lumaklar-defaults-lock
+        #!/usr/bin/env bash
+        set -euo pipefail
+        MODE="${1:-status}"
+        MIME_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list"
+        VAULT_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar"
+        VAULT_FILE="$VAULT_DIR/mimeapps.vault.list"
+        case "$MODE" in
+          save)
+            mkdir -p "$(dirname "$MIME_FILE")" "$VAULT_DIR"
+            [[ -f "$MIME_FILE" ]] || printf '[Default Applications]\n' > "$MIME_FILE"
+            cp -f "$MIME_FILE" "$VAULT_FILE"
+            echo "Standard-Apps im Tresor gesichert: $VAULT_FILE"
+            ;;
+          restore)
+            if [[ ! -f "$VAULT_FILE" ]]; then
+              echo "Kein Standard-Apps-Tresor gefunden. Zuerst 'lumaklar-defaults-lock save' ausfuehren." >&2
+              exit 1
+            fi
+            mkdir -p "$(dirname "$MIME_FILE")"
+            cp -f "$VAULT_FILE" "$MIME_FILE"
+            echo "Standard-Apps aus dem Tresor wiederhergestellt."
+            ;;
+          status|*)
+            if [[ -f "$VAULT_FILE" ]]; then
+              echo "Tresor AKTIV: $VAULT_FILE"
+            else
+              echo "Tresor noch leer (mit 'lumaklar-defaults-lock save' sichern)."
+            fi
+            ;;
+        esac
+        EOF
+
+        # 9g. LumaKlar v0.5: Alte-Hardware-Turbo & Klarheits-Modus (lumaklar-turbo)
+        cat <<'EOF' > /usr/bin/lumaklar-turbo
+        #!/usr/bin/env bash
+        set -euo pipefail
+        MODE="${1:---status}"
+        RAM_KB="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+        RAM_MB=$(( RAM_KB / 1024 ))
+        KWIN_RC="${XDG_CONFIG_HOME:-$HOME/.config}/kwinrc"
+        STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar/turbo.mode"
+        mkdir -p "$(dirname "$KWIN_RC")" "$(dirname "$STATE_FILE")"
+
+        apply_turbo() {
+          if command -v kwriteconfig6 >/dev/null 2>&1; then
+            kwriteconfig6 --file "$KWIN_RC" --group Plugins --key blurEnabled false
+            kwriteconfig6 --file "$KWIN_RC" --group Compositing --key AnimationSpeed 2
+          else
+            printf '\n[Plugins]\nblurEnabled=false\n' >> "$KWIN_RC"
+          fi
+          echo "on" > "$STATE_FILE"
+          echo "LumaKlar Turbo-Klarheitsmodus AKTIVIERT (RAM: ${RAM_MB} MB, Blur aus fuer maximale Lesbarkeit & Geschwindigkeit)."
+        }
+
+        disable_turbo() {
+          if command -v kwriteconfig6 >/dev/null 2>&1; then
+            kwriteconfig6 --file "$KWIN_RC" --group Plugins --key blurEnabled true
+            kwriteconfig6 --file "$KWIN_RC" --group Compositing --key AnimationSpeed 3
+          fi
+          echo "off" > "$STATE_FILE"
+          echo "LumaKlar Standard-Effekte AKTIVIERT (RAM: ${RAM_MB} MB)."
+        }
+
+        case "$MODE" in
+          --on) apply_turbo ;;
+          --off) disable_turbo ;;
+          --auto)
+            if [[ "$RAM_MB" -gt 0 && "$RAM_MB" -le 6144 ]]; then
+              apply_turbo
+            else
+              disable_turbo
+            fi
+            ;;
+          --status|*)
+            CUR="auto"
+            [[ -f "$STATE_FILE" ]] && CUR="$(cat "$STATE_FILE")"
+            echo "LumaKlar Turbo-Status: $CUR (Erkannter RAM: ${RAM_MB} MB)"
+            ;;
+        esac
+        EOF
+
+        # 9h. LumaKlar v0.5: Pur- & Gimmick-Schalter (lumaklar-pur — 100% Opt-in fuer KI & Gimmicks)
+        cat <<'EOF' > /usr/bin/lumaklar-pur
+        #!/usr/bin/env bash
+        set -euo pipefail
+        MODE="${1:---status}"
+        CONF_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/lumaklar/features.conf"
+        mkdir -p "$(dirname "$CONF_FILE")"
+        if [[ ! -f "$CONF_FILE" ]]; then
+          cat > "$CONF_FILE" <<'CONF'
+        SPOTLIGHT=on
+        AI_HUB=on
+        BUTLER_REMINDER=on
+        GIMMICKS=on
+        CONF
+        fi
+        case "$MODE" in
+          --pur)
+            cat > "$CONF_FILE" <<'CONF'
+        SPOTLIGHT=off
+        AI_HUB=off
+        BUTLER_REMINDER=off
+        GIMMICKS=off
+        CONF
+            echo "LumaKlar PUR-Modus aktiv: Alle Gimmicks & KI-Hilfen deaktiviert."
+            ;;
+          --komfort)
+            cat > "$CONF_FILE" <<'CONF'
+        SPOTLIGHT=on
+        AI_HUB=on
+        BUTLER_REMINDER=on
+        GIMMICKS=on
+        CONF
+            echo "LumaKlar KOMFORT-Modus aktiv: Spotlight, KI-Zentrale & Butler aktiviert."
+            ;;
+          --status|*)
+            echo "LumaKlar Funktions-Status ($CONF_FILE):"
+            cat "$CONF_FILE"
+            ;;
+        esac
+        EOF
+
+        # 9i. LumaKlar v0.5: 1-Klick-Zeitmaschine (lumaklar-rollback-gui)
+        cat <<'EOF' > /usr/bin/lumaklar-rollback-gui
+        #!/usr/bin/env bash
+        set -euo pipefail
+        MODE="${1:---status}"
+        case "$MODE" in
+          --apply)
+            if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+              kdialog --title "LumaKlar Zeitmaschine" --warningyesno \
+                "Moechtest du das System auf den vorherigen stabilen Stand zuruecksetzen?\nDeine persoenlichen Dateien bleiben vollstaendig erhalten. Der Wechsel greift beim naechsten Neustart." || exit 0
+            fi
+            if command -v rpm-ostree >/dev/null 2>&1; then
+              if [[ "$(id -u)" -eq 0 ]]; then
+                rpm-ostree rollback
+              else
+                pkexec rpm-ostree rollback
+              fi
+              echo "Rollback vorbereitet — beim naechsten Neustart wird der vorherige Stand geladen."
+            else
+              echo "rpm-ostree ist in dieser Umgebung nicht aktiv." >&2
+              exit 1
+            fi
+            ;;
+          --status|*)
+            echo "LumaKlar Zeitmaschine (OSTree-Status):"
+            if command -v rpm-ostree >/dev/null 2>&1; then
+              rpm-ostree status 2>/dev/null || echo "Hinweis: OSTree-Daemon laeuft nur im gebooteten Live-/Install-System."
+            else
+              echo "rpm-ostree nicht gefunden."
+            fi
+            ;;
+        esac
+        EOF
+
+        # 9j. LumaKlar v0.5: KI-Zentrale & Lokale KI-Bereitschaft (lumaklar-ai)
+        cat <<'EOF' > /usr/bin/lumaklar-ai
+        #!/usr/bin/env bash
+        set -euo pipefail
+        MODE="${1:---status}"
+        AI_DIR="$HOME/KI-Projekte"
+        AI_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/lumaklar/ai.conf"
+        RAM_KB="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+        RAM_GB=$(( RAM_KB / 1024 / 1024 ))
+
+        case "$MODE" in
+          --setup-workspace)
+            mkdir -p "$AI_DIR" "$(dirname "$AI_CONF")"
+            if [[ "$RAM_GB" -ge 16 ]]; then
+              PROFILE="local-7b-14b-and-cloud"
+            elif [[ "$RAM_GB" -ge 8 ]]; then
+              PROFILE="local-1b-3b-and-cloud"
+            else
+              PROFILE="cloud-pwa-recommended"
+            fi
+            cat > "$AI_CONF" <<CONF
+        AI_WORKSPACE=$AI_DIR
+        DETECTED_RAM_GB=$RAM_GB
+        RECOMMENDED_PROFILE=$PROFILE
+        SANDBOX_DEFAULT=on
+        CONF
+            echo "KI-Workspace bereit: $AI_DIR (Profil: $PROFILE)"
+            ;;
+          --gui)
+            if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+              CHOICE="$(kdialog --title "LumaKlar KI-Zentrale (100% Opt-in)" --menu "Waehle deinen KI-Assistenten:" \
+                gemini "Google Gemini (Web-App)" \
+                chatgpt "ChatGPT (Web-App)" \
+                claude "Claude (Web-App)" \
+                workspace "KI-Projektordner vorbereiten" 2>/dev/null || true)"
+              case "$CHOICE" in
+                gemini)  flatpak run com.microsoft.Edge --app=https://gemini.google.com/ ;;
+                chatgpt) flatpak run com.microsoft.Edge --app=https://chatgpt.com/ ;;
+                claude)  flatpak run com.microsoft.Edge --app=https://claude.ai/ ;;
+                workspace) "$0" --setup-workspace ;;
+              esac
+            else
+              "$0" --status
+            fi
+            ;;
+          --status|*)
+            echo "LumaKlar KI-Zentrale (Opt-in, Datenschutz-first)"
+            echo "RAM: ${RAM_GB} GB | Container-Runtime: $(command -v podman >/dev/null 2>&1 && echo podman || echo nicht-aktiv) | Agent-Sandbox: lumaklar-ai-sandbox"
+            if [[ "$RAM_GB" -ge 16 ]]; then
+              echo "Empfehlung: Lokale KI-Modelle (7B-14B via Ollama/Podman) + Cloud-Agenten problemlos moeglich."
+            elif [[ "$RAM_GB" -ge 8 ]]; then
+              echo "Empfehlung: Cloud-KI-Apps + leichte lokale Modelle (1B-3B)."
+            else
+              echo "Empfehlung (<=4-7 GB RAM): Schnelle isolierte KI-Web-Apps (Gemini/ChatGPT/Claude) ohne RAM-Ballast."
+            fi
+            ;;
+        esac
+        EOF
+
+        # 9k. LumaKlar v0.5: Sichere KI-Agenten-Sandbox (lumaklar-ai-sandbox — nur freigegebener Projektordner!)
+        cat <<'EOF' > /usr/bin/lumaklar-ai-sandbox
+        #!/usr/bin/env bash
+        set -euo pipefail
+        ALLOW_NET=0
+        if [[ "${1:-}" == "--net" ]]; then
+          ALLOW_NET=1
+          shift
+        fi
+        if [[ $# -lt 2 ]]; then
+          echo "Usage: lumaklar-ai-sandbox [--net] <projektordner> <befehl> [args...]" >&2
+          exit 1
+        fi
+        PROJECT_DIR="$(realpath "$1")"
+        shift
+        if [[ ! -d "$PROJECT_DIR" ]]; then
+          echo "Projektordner nicht gefunden: $PROJECT_DIR" >&2
+          exit 1
+        fi
+        BASE_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+        if [[ ! -d "$BASE_DIR" || ! -w "$BASE_DIR" ]]; then
+          if [[ -w /tmp ]]; then
+            BASE_DIR="/tmp"
+          else
+            BASE_DIR="$HOME/.cache"
+            mkdir -p "$BASE_DIR"
+          fi
+        fi
+        AGENT_HOME="$(mktemp -d "${BASE_DIR}/lumaklar-ai-agent.XXXXXX")"
+        chmod 0700 "$AGENT_HOME"
+        trap 'rm -rf "$AGENT_HOME"' EXIT
+
+        BWRAP_ARGS=(
+          --ro-bind /usr /usr
+          --symlink usr/lib /lib
+          --symlink usr/lib64 /lib64
+          --symlink usr/bin /bin
+          --ro-bind /etc/ssl /etc/ssl
+          --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache
+          --proc /proc
+          --dev /dev
+          --cap-drop ALL
+          --unshare-all
+          --die-with-parent
+          --new-session
+          --tmpfs /tmp
+          --bind "$AGENT_HOME" "$HOME"
+          --bind "$PROJECT_DIR" "/workspace"
+          --chdir "/workspace"
+          --clearenv
+          --setenv HOME "$HOME"
+          --setenv PATH "/usr/bin:/bin"
+          --setenv LANG "${LANG:-de_DE.UTF-8}"
+          --setenv LUMAKLAR_AI_SANDBOX "1"
+        )
+        if [[ "$ALLOW_NET" -eq 1 ]]; then
+          BWRAP_ARGS+=(--share-net --ro-bind /etc/resolv.conf /etc/resolv.conf)
+        fi
+        bwrap "${BWRAP_ARGS[@]}" "$@"
+        EOF
+
         # 10. M365 Office Web-Apps + LumaKlar v0.4 Smart-App-Starter
         for app in "outlook|Outlook|mail-client|https://outlook.office.com/mail/" "word|Word|x-office-document|https://www.office.com/launch/word" "excel|Excel|x-office-spreadsheet|https://www.office.com/launch/excel" "powerpoint|PowerPoint|x-office-presentation|https://www.office.com/launch/powerpoint"; do
           IFS="|" read -r id name icon url <<<"$app"
@@ -550,6 +831,35 @@ modules:
         Categories=Utility;
         EOF
 
+        cat <<'EOF' > /usr/share/applications/lumaklar-ai-hub.desktop
+        [Desktop Entry]
+        Version=1.0
+        Type=Application
+        Name=LumaKlar KI-Zentrale
+        Comment=Opt-in KI-Assistenten (Gemini, ChatGPT, Claude) & geschuetzter KI-Projektordner
+        Exec=lumaklar-ai --gui
+        Icon=applications-science
+        Terminal=false
+        Categories=Utility;Development;
+        EOF
+
+        cat <<'EOF' > /usr/share/applications/lumaklar-rollback.desktop
+        [Desktop Entry]
+        Version=1.0
+        Type=Application
+        Name=Zeitmaschine (Vorheriger Stand)
+        Comment=Setzt das Betriebssystem mit 1 Klick auf den vorherigen stabilen Stand zurueck
+        Exec=lumaklar-rollback-gui --apply
+        Icon=document-revert
+        Terminal=false
+        Categories=System;Settings;
+        EOF
+
+        for ai_app in "gemini|Gemini KI|applications-science|https://gemini.google.com/" "chatgpt|ChatGPT KI|applications-science|https://chatgpt.com/" "claude|Claude KI|applications-science|https://claude.ai/"; do
+          IFS="|" read -r id name icon url <<<"$ai_app"
+          printf '[Desktop Entry]\nVersion=1.0\nType=Application\nName=%s\nExec=flatpak run com.microsoft.Edge --app=%s\nIcon=%s\nTerminal=false\nCategories=Utility;Network;\n' "$name" "$url" "$icon" > "/usr/share/applications/lumaklar-${id}.desktop"
+        done
+
         # 11. Right-Click Quarantine & File X-Ray Menus in KDE Dolphin File Manager
         cat <<'EOF' > /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
         [Desktop Entry]
@@ -591,7 +901,7 @@ modules:
         pass() { echo "[PASS] $1"; PASS=$((PASS + 1)); }
         fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 
-        for bin in bwrap flatpak desktop-file-validate file lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper; do
+        for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-pur lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox; do
           command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
         done
         if [[ -f /usr/lib/systemd/system/plasmalogin.service ]] || command -v plasmalogin >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/sddm.service ]] || command -v sddm >/dev/null 2>&1; then
@@ -626,7 +936,8 @@ modules:
         grep -q "SingleClick=false" /etc/xdg/kdeglobals \
           && grep -q "FreeFloating=true" /etc/xdg/krunnerrc \
           && grep -q "First Use=false" /etc/xdg/kwalletrc \
-          && pass "KDE Windows double-click + Spotlight + KWallet defaults OK" || fail "KDE defaults missing"
+          && grep -q "NaturalScroll=false" /etc/xdg/kcminputrc \
+          && pass "KDE Windows double-click + Spotlight + KWallet + Mouse scroll split OK" || fail "KDE defaults missing"
 
         grep -q "compression-algorithm = zstd" /etc/systemd/zram-generator.conf \
           && pass "ZRAM zstd OK" || fail "ZRAM invalid"
@@ -634,7 +945,7 @@ modules:
         grep -q "pkexec" /usr/bin/lumaklar-bootlock \
           && pass "lumaklar-bootlock uses pkexec for non-wheel users" || fail "lumaklar-bootlock missing pkexec"
 
-        for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper; do
+        for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper /usr/bin/lumaklar-defaults-lock /usr/bin/lumaklar-turbo /usr/bin/lumaklar-pur /usr/bin/lumaklar-rollback-gui /usr/bin/lumaklar-ai /usr/bin/lumaklar-ai-sandbox; do
           bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
         done
 
@@ -725,6 +1036,42 @@ modules:
         lumaklar-macbook-helper --status | grep -q "LumaKlar Hardware-Check" \
           && pass "lumaklar-macbook-helper --status OK" || fail "lumaklar-macbook-helper failed"
 
+        # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
+        su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null
+        grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \
+          && pass "lumaklar-defaults-lock saved & restored default apps vault" || fail "lumaklar-defaults-lock failed"
+
+        # v0.5 Functional Test 6: Alte-Hardware-Turbo & Pur-Modus
+        su -s /bin/bash familie -c "lumaklar-turbo --on && lumaklar-turbo --status && lumaklar-turbo --off" | grep -q "Turbo-Status: on" \
+          && pass "lumaklar-turbo toggle OK" || fail "lumaklar-turbo failed"
+        su -s /bin/bash familie -c "lumaklar-pur --pur && lumaklar-pur --status" | grep -q "AI_HUB=off" \
+          && su -s /bin/bash familie -c "lumaklar-pur --komfort && lumaklar-pur --status" | grep -q "AI_HUB=on" \
+          && pass "lumaklar-pur opt-in switch (PUR <-> KOMFORT) OK" || fail "lumaklar-pur failed"
+
+        # v0.5 Functional Test 7: Zeitmaschine status & KI-Zentrale workspace setup
+        lumaklar-rollback-gui --status | grep -q "LumaKlar Zeitmaschine" \
+          && pass "lumaklar-rollback-gui --status OK" || fail "lumaklar-rollback-gui failed"
+        su -s /bin/bash familie -c "lumaklar-ai --setup-workspace && lumaklar-ai --status" | grep -q "LumaKlar KI-Zentrale" \
+          && [[ -d /home/familie/KI-Projekte && -f /home/familie/.config/lumaklar/ai.conf ]] \
+          && pass "lumaklar-ai workspace & profile recommendation OK" || fail "lumaklar-ai failed"
+
+        # v0.5 Functional Test 8: KI-Agenten-Sandbox (can write ONLY in /workspace, blocks ~/Dokumente & ~/.ssh)
+        AI_PROJ="/tmp/lumaklar-ai-proj-test"
+        rm -rf "$AI_PROJ"
+        mkdir -p "$AI_PROJ" /home/familie/Dokumente /home/familie/.ssh
+        echo "GEHEIM_AI" > /home/familie/Dokumente/steuer.txt
+        echo "KEY_AI" > /home/familie/.ssh/id_rsa
+        chown -R familie:familie "$AI_PROJ" /home/familie
+        AI_SB_OUT="$(su -s /bin/bash familie -c "lumaklar-ai-sandbox '$AI_PROJ' /usr/bin/bash -c '[[ -f \"\$HOME/Dokumente/steuer.txt\" || -f \"\$HOME/.ssh/id_rsa\" ]] && echo AI_LEAK && exit 2; echo AI_WORK_OK > /workspace/agent_out.txt; echo AI_SANDBOX_OK'" 2>&1 || true)"
+        rm -f /home/familie/Dokumente/steuer.txt /home/familie/.ssh/id_rsa
+        AI_LEFTOVERS="$( (find /tmp -maxdepth 1 -name 'lumaklar-ai-agent.*' 2>/dev/null; [[ -d /home/familie/.cache ]] && find /home/familie/.cache -maxdepth 1 -name 'lumaklar-ai-agent.*' 2>/dev/null || true) | wc -l )"
+        if echo "$AI_SB_OUT" | grep -q "AI_SANDBOX_OK" && grep -q "AI_WORK_OK" "$AI_PROJ/agent_out.txt" && [[ "$AI_LEFTOVERS" -eq 0 ]]; then
+          pass "lumaklar-ai-sandbox allowed /workspace write, blocked private files & cleaned up"
+        else
+          fail "lumaklar-ai-sandbox failed: $AI_SB_OUT (leftovers=$AI_LEFTOVERS)"
+        fi
+        rm -rf "$AI_PROJ"
+
         echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
         [[ "$FAIL" -eq 0 ]]
         EOF
@@ -742,6 +1089,7 @@ modules:
           /etc/xdg/kdeglobals \
           /etc/xdg/krunnerrc \
           /etc/xdg/kwalletrc \
+          /etc/xdg/kcminputrc \
           /usr/lib/sysusers.d/lumaklar-familie.conf \
           /usr/lib/tmpfiles.d/lumaklar-familie.conf \
           /usr/share/applications/lumaklar-*.desktop
