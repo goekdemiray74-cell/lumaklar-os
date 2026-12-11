@@ -137,8 +137,9 @@ fi
 rm -rf "$BDIR"
 
 # v0.4 Functional Test 4: MacBook Air Hardware-Helper
-lumaklar-macbook-helper --status | grep -q "LumaKlar Hardware-Check" \
-  && pass "lumaklar-macbook-helper --status OK" || fail "lumaklar-macbook-helper failed"
+MACBOOK_OUT="$(lumaklar-macbook-helper --status 2>&1 || true)"
+echo "$MACBOOK_OUT" | grep -q "LumaKlar Hardware-Check" \
+  && pass "lumaklar-macbook-helper --status OK" || fail "lumaklar-macbook-helper failed: $MACBOOK_OUT"
 
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
 su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null
@@ -146,18 +147,23 @@ grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \
   && pass "lumaklar-defaults-lock saved & restored default apps vault" || fail "lumaklar-defaults-lock failed"
 
 # v0.5 Functional Test 6: Alte-Hardware-Turbo & Pur-Modus
-su -s /bin/bash familie -c "lumaklar-turbo --on && lumaklar-turbo --status && lumaklar-turbo --off" | grep -q "Turbo-Status: on" \
-  && pass "lumaklar-turbo toggle OK" || fail "lumaklar-turbo failed"
-su -s /bin/bash familie -c "lumaklar-pur --pur && lumaklar-pur --status" | grep -q "AI_HUB=off" \
-  && su -s /bin/bash familie -c "lumaklar-pur --komfort && lumaklar-pur --status" | grep -q "AI_HUB=on" \
-  && pass "lumaklar-pur opt-in switch (PUR <-> KOMFORT) OK" || fail "lumaklar-pur failed"
+TURBO_OUT="$(su -s /bin/bash familie -c "lumaklar-turbo --on && lumaklar-turbo --status && lumaklar-turbo --off" 2>&1 || true)"
+echo "$TURBO_OUT" | grep -q "Turbo-Status: on" \
+  && pass "lumaklar-turbo toggle OK" || fail "lumaklar-turbo failed: $TURBO_OUT"
+PUR_OFF_OUT="$(su -s /bin/bash familie -c "lumaklar-pur --pur && lumaklar-pur --status" 2>&1 || true)"
+PUR_ON_OUT="$(su -s /bin/bash familie -c "lumaklar-pur --komfort && lumaklar-pur --status" 2>&1 || true)"
+echo "$PUR_OFF_OUT" | grep -q "AI_HUB=off" \
+  && echo "$PUR_ON_OUT" | grep -q "AI_HUB=on" \
+  && pass "lumaklar-pur opt-in switch (PUR <-> KOMFORT) OK" || fail "lumaklar-pur failed: OFF=$PUR_OFF_OUT ON=$PUR_ON_OUT"
 
 # v0.5 Functional Test 7: Zeitmaschine status & KI-Zentrale workspace setup
-lumaklar-rollback-gui --status | grep -q "LumaKlar Zeitmaschine" \
-  && pass "lumaklar-rollback-gui --status OK" || fail "lumaklar-rollback-gui failed"
-su -s /bin/bash familie -c "lumaklar-ai --setup-workspace && lumaklar-ai --status" | grep -q "LumaKlar KI-Zentrale" \
+ROLLBACK_OUT="$(lumaklar-rollback-gui --status 2>&1 || true)"
+echo "$ROLLBACK_OUT" | grep -q "LumaKlar Zeitmaschine" \
+  && pass "lumaklar-rollback-gui --status OK" || fail "lumaklar-rollback-gui failed: $ROLLBACK_OUT"
+AI_STATUS_OUT="$(su -s /bin/bash familie -c "lumaklar-ai --setup-workspace && lumaklar-ai --status" 2>&1 || true)"
+echo "$AI_STATUS_OUT" | grep -q "LumaKlar KI-Zentrale" \
   && [[ -d /home/familie/KI-Projekte && -f /home/familie/.config/lumaklar/ai.conf ]] \
-  && pass "lumaklar-ai workspace & profile recommendation OK" || fail "lumaklar-ai failed"
+  && pass "lumaklar-ai workspace & profile recommendation OK" || fail "lumaklar-ai failed: $AI_STATUS_OUT"
 
 # v0.5 Functional Test 8: KI-Agenten-Sandbox (can write ONLY in /workspace, blocks ~/Dokumente & ~/.ssh)
 AI_PROJ="/tmp/lumaklar-ai-proj-test"
