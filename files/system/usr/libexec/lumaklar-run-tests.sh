@@ -5,7 +5,7 @@ FAIL=0
 pass() { echo "[PASS] $1"; PASS=$((PASS + 1)); }
 fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 
-for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-pur lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox; do
+for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-pur lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox lumaklar-ai-bridge; do
   command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
 done
 if [[ -f /usr/lib/systemd/system/plasmalogin.service ]] || command -v plasmalogin >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/sddm.service ]] || command -v sddm >/dev/null 2>&1; then
@@ -49,9 +49,24 @@ grep -q "compression-algorithm = zstd" /etc/systemd/zram-generator.conf \
 grep -q "pkexec" /usr/bin/lumaklar-bootlock \
   && pass "lumaklar-bootlock uses pkexec for non-wheel users" || fail "lumaklar-bootlock missing pkexec"
 
-for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper /usr/bin/lumaklar-defaults-lock /usr/bin/lumaklar-turbo /usr/bin/lumaklar-pur /usr/bin/lumaklar-rollback-gui /usr/bin/lumaklar-ai /usr/bin/lumaklar-ai-sandbox; do
+for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper /usr/bin/lumaklar-defaults-lock /usr/bin/lumaklar-turbo /usr/bin/lumaklar-pur /usr/bin/lumaklar-rollback-gui /usr/bin/lumaklar-ai /usr/bin/lumaklar-ai-sandbox /usr/bin/lumaklar-ai-bridge; do
   bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
 done
+
+python3 -m py_compile /usr/libexec/lumaklar-ai-bridge.py \
+  && pass "Python syntax OK: /usr/libexec/lumaklar-ai-bridge.py" || fail "Python syntax error: lumaklar-ai-bridge.py"
+
+# AT-SPI2 Agent Bridge: this headless test container has no display/session
+# bus, so we cannot verify real click/type behavior here (that needs a
+# booted LumaKlar session). What we CAN and must verify: the bridge never
+# crashes with a raw Python traceback when there is no graphical session -
+# it must fail gracefully with a clear German message instead.
+BRIDGE_STATUS_OUT="$(su -s /bin/bash familie -c "lumaklar-ai-bridge status" 2>&1 || true)"
+if echo "$BRIDGE_STATUS_OUT" | grep -qi "traceback"; then
+  fail "lumaklar-ai-bridge crashed instead of degrading gracefully: $BRIDGE_STATUS_OUT"
+else
+  pass "lumaklar-ai-bridge degrades gracefully without a graphical session"
+fi
 
 for d in /usr/share/applications/lumaklar-*.desktop; do
   desktop-file-validate "$d" && pass "Desktop entry OK: $(basename "$d")" || fail "Invalid desktop: $d"
