@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
-# LumaKlar OS — BlueBuild v1 Recipe (v0.3 Audited & Hardened Family OS)
-# Updated: 2026-12-11 00:34:00 CET
+# LumaKlar OS — BlueBuild v1 Recipe (v0.4 Smart Family Innovations + Audited Hardening)
+# Updated: 2026-12-11 01:35:00 CET
 # Base: Universal Blue Aurora (Codecs, Hardware-Polish, ujust Broadcom-WLAN helper)
 # Target: MacBook Air Early 2015 + Standard Windows PCs (x86_64)
 
@@ -17,6 +17,7 @@ modules:
         - bubblewrap
         - zram-generator
         - desktop-file-utils
+        - file
 
   - type: script
     snippets:
@@ -244,13 +245,312 @@ modules:
         JSON
         EOF
 
-        # 10. M365 Office Web-Apps (Lightweight Edge PWAs)
+        # 9b. LumaKlar v0.4 Innovation #1: Datei-Roentgenblick & Risiko-Ampel (lumaklar-check)
+        cat <<'EOF' > /usr/bin/lumaklar-check
+        #!/usr/bin/env bash
+        set -euo pipefail
+        GUI_MODE=0
+        if [[ "${1:-}" == "--gui" ]]; then
+          GUI_MODE=1
+          shift
+        fi
+        if [[ $# -lt 1 ]]; then
+          echo "Usage: lumaklar-check [--gui] <datei>" >&2
+          exit 1
+        fi
+        TARGET="$(realpath "$1")"
+        if [[ ! -f "$TARGET" ]]; then
+          echo "Datei nicht gefunden: $TARGET" >&2
+          exit 1
+        fi
+        BASENAME="$(basename "$TARGET")"
+        LOWER_NAME="$(echo "$BASENAME" | tr '[:upper:]' '[:lower:]')"
+        SIZE_BYTES="$(stat -c%s "$TARGET" 2>/dev/null || echo 0)"
+        MIME_TYPE="$(file --brief --mime-type "$TARGET" 2>/dev/null || echo unknown)"
+        SHA256="$(sha256sum "$TARGET" | awk '{print $1}')"
+
+        LEVEL="GRUEN"
+        REASONS=()
+
+        # Check 1: Disguised double extension (e.g. Rechnung.pdf.exe, Foto.jpg.sh)
+        if [[ "$LOWER_NAME" =~ \.(pdf|jpe?g|png|docx?|xlsx?|pptx?|txt|mp3|mp4)\.(exe|msi|bat|cmd|scr|vbs|js|sh|bash|run|bin|appimage|elf|ps1)$ ]]; then
+          LEVEL="ROT"
+          REASONS+=("Getarnte Doppel-Endung erkannt ($BASENAME) - typischer Phishing-/Malware-Trick!")
+        fi
+
+        # Check 2: Harmless extension vs. executable MIME type mismatch
+        if [[ "$LOWER_NAME" =~ \.(pdf|jpe?g|png|gif|txt|docx|xlsx|pptx|mp3|mp4)$ ]] && \
+           [[ "$MIME_TYPE" =~ ^(application/x-executable|application/x-pie-executable|application/x-sharedlib|application/x-dosexec|text/x-shellscript)$ ]]; then
+          LEVEL="ROT"
+          REASONS+=("Dateityp-Luege: Endung wirkt harmlos, Inhalt ist aber ausfuehrbarer Code ($MIME_TYPE)!")
+        fi
+
+        # Check 3: Dangerous shell/script patterns in small text files
+        if [[ "$MIME_TYPE" == text/* ]] && [[ "$SIZE_BYTES" -le 2097152 ]]; then
+          if grep -qiE '(curl|wget)[[:space:]][^|]*\|[[:space:]]*(ba)?sh|rm[[:space:]]+-rf[[:space:]]+/|base64[[:space:]]+-d[[:space:]]*\|' "$TARGET" 2>/dev/null; then
+            LEVEL="ROT"
+            REASONS+=("Verdaechtiges Skript-Muster erkannt (Nachladen/Ausfuehren oder destruktiver Befehl).")
+          fi
+        fi
+
+        # Check 4: Medium risk (executables, Windows installers, macro Office docs)
+        if [[ "$LEVEL" != "ROT" ]]; then
+          if [[ "$LOWER_NAME" =~ \.(exe|msi|appimage|sh|bash|run|bat|cmd|ps1|docm|xlsm|pptm)$ ]] || \
+             [[ "$MIME_TYPE" =~ ^(application/x-executable|application/x-pie-executable|application/x-dosexec|text/x-shellscript)$ ]] || \
+             [[ -x "$TARGET" ]]; then
+            LEVEL="GELB"
+            REASONS+=("Ausfuehrbare Datei oder Makro-Dokument ($MIME_TYPE).")
+          fi
+        fi
+
+        if [[ ${#REASONS[@]} -eq 0 ]]; then
+          REASONS+=("Keine Auffaelligkeiten erkannt (Dateityp passt zur Endung).")
+        fi
+
+        case "$LEVEL" in
+          ROT)   ADVICE="NICHT direkt oeffnen! Falls unbedingt noetig, nur per Rechtsklick in der Quarantaene (ohne Internet) pruefen." ;;
+          GELB)  ADVICE="Nur oeffnen, wenn die Quelle vertrauenswuerdig ist — oder sicher in der LumaKlar-Quarantaene starten." ;;
+          *)     ADVICE="Unauffaellig. Kann normal geoeffnet werden." ;;
+        esac
+
+        REPORT="LumaKlar Datei-Roentgenblick
+        Datei: $BASENAME
+        AMPEL: $LEVEL
+        Echter Typ: $MIME_TYPE ($SIZE_BYTES Bytes)
+        SHA256: ${SHA256:0:16}...
+        Befund: $(IFS='; '; echo "${REASONS[*]}")
+        Empfehlung: $ADVICE"
+
+        echo "$REPORT"
+
+        if [[ "$GUI_MODE" -eq 1 && -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+          case "$LEVEL" in
+            ROT)  kdialog --title "LumaKlar Sicherheits-Ampel: ROT" --error "$REPORT" || true ;;
+            GELB) kdialog --title "LumaKlar Sicherheits-Ampel: GELB" --sorry "$REPORT" || true ;;
+            *)    kdialog --title "LumaKlar Sicherheits-Ampel: GRUEN" --msgbox "$REPORT" || true ;;
+          esac
+        fi
+        EOF
+
+        # 9c. LumaKlar v0.4 Innovation #2: Spurenlose Gaeste-Kapsel (lumaklar-gast)
+        cat <<'EOF' > /usr/bin/lumaklar-gast
+        #!/usr/bin/env bash
+        set -euo pipefail
+        DRY_RUN=0
+        if [[ "${1:-}" == "--dry-run" ]]; then
+          DRY_RUN=1
+        fi
+        BASE_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+        if [[ ! -d "$BASE_DIR" || ! -w "$BASE_DIR" ]]; then
+          if [[ -w /tmp ]]; then
+            BASE_DIR="/tmp"
+          else
+            BASE_DIR="$HOME/.cache"
+            mkdir -p "$BASE_DIR"
+          fi
+        fi
+        GUEST_DIR="$(mktemp -d "${BASE_DIR}/lumaklar-gast.XXXXXX")"
+        chmod 0700 "$GUEST_DIR"
+        trap 'rm -rf "$GUEST_DIR"' EXIT
+
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+          echo "GUEST_CAPSULE_READY:$GUEST_DIR"
+          exit 0
+        fi
+
+        if command -v flatpak >/dev/null 2>&1 && flatpak info com.microsoft.Edge >/dev/null 2>&1; then
+          flatpak run --env=HOME="$GUEST_DIR" --filesystem="$GUEST_DIR:rw" com.microsoft.Edge \
+            --user-data-dir="$GUEST_DIR/edge-profile" --inprivate --no-first-run "https://duckduckgo.com"
+        elif command -v flatpak >/dev/null 2>&1 && flatpak info com.google.Chrome >/dev/null 2>&1; then
+          flatpak run --env=HOME="$GUEST_DIR" --filesystem="$GUEST_DIR:rw" com.google.Chrome \
+            --user-data-dir="$GUEST_DIR/chrome-profile" --incognito --no-first-run "https://duckduckgo.com"
+        elif command -v firefox >/dev/null 2>&1; then
+          HOME="$GUEST_DIR" firefox --profile "$GUEST_DIR/ff-profile" --private-window "https://duckduckgo.com"
+        else
+          MSG="Kein unterstuetzter Browser (Edge/Chrome/Firefox) gefunden."
+          if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+            kdialog --error "$MSG" || true
+          else
+            echo "$MSG" >&2
+          fi
+          exit 1
+        fi
+        EOF
+
+        # 9d. LumaKlar v0.4 Innovation #3: Schreibtisch- & Download-Butler mit 1-Klick-Undo (lumaklar-butler)
+        cat <<'EOF' > /usr/bin/lumaklar-butler
+        #!/usr/bin/env bash
+        set -euo pipefail
+        shopt -s nullglob
+
+        STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar"
+        LOG_FILE="$STATE_DIR/butler-last-run.tsv"
+        TARGET_DIR="$HOME/Downloads"
+        GUI_MODE=0
+        UNDO_MODE=0
+
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --dir) TARGET_DIR="$2"; shift 2 ;;
+            --gui) GUI_MODE=1; shift ;;
+            --undo) UNDO_MODE=1; shift ;;
+            *) shift ;;
+          esac
+        done
+
+        notify_user() {
+          local msg="$1"
+          echo "$msg"
+          if [[ "$GUI_MODE" -eq 1 && -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+            kdialog --title "LumaKlar Schreibtisch-Butler" --msgbox "$msg" || true
+          fi
+        }
+
+        if [[ "$UNDO_MODE" -eq 1 ]]; then
+          if [[ ! -f "$LOG_FILE" ]]; then
+            notify_user "Keine letzte Butler-Aktion zum Rueckgaengigmachen gefunden."
+            exit 0
+          fi
+          RESTORED=0
+          mapfile -t LINES < "$LOG_FILE"
+          idx=$(( ${#LINES[@]} - 1 ))
+          while [[ "$idx" -ge 0 ]]; do
+            IFS=$'\t' read -r src dst <<<"${LINES[$idx]}"
+            if [[ -n "${dst:-}" && -f "$dst" && ! -e "$src" ]]; then
+              mkdir -p "$(dirname "$src")"
+              mv "$dst" "$src"
+              RESTORED=$((RESTORED + 1))
+            fi
+            idx=$((idx - 1))
+          done
+          rm -f "$LOG_FILE"
+          notify_user "Rueckgaengig abgeschlossen: $RESTORED Datei(en) exakt zurueckgelegt."
+          exit 0
+        fi
+
+        if [[ ! -d "$TARGET_DIR" ]]; then
+          notify_user "Ordner nicht gefunden: $TARGET_DIR"
+          exit 1
+        fi
+
+        mkdir -p "$STATE_DIR"
+        TMP_LOG="$(mktemp "${STATE_DIR}/butler.XXXXXX")"
+        MOVED=0
+
+        for item in "$TARGET_DIR"/*; do
+          [[ -f "$item" ]] || continue
+          fname="$(basename "$item")"
+          lower="$(echo "$fname" | tr '[:upper:]' '[:lower:]')"
+          # Never touch active downloads or hidden files
+          [[ "$fname" == .* ]] && continue
+          [[ "$lower" =~ \.(part|crdownload|tmp|download)$ ]] && continue
+
+          cat_dir=""
+          case "$lower" in
+            *.pdf|*.doc|*.docx|*.odt|*.txt|*.rtf|*.md|*.xls|*.xlsx|*.ods|*.csv|*.ppt|*.pptx|*.odp)
+              cat_dir="Dokumente & PDFs" ;;
+            *.jpg|*.jpeg|*.png|*.gif|*.webp|*.svg|*.heic|*.bmp|*.tiff)
+              cat_dir="Bilder & Fotos" ;;
+            *.mp4|*.mkv|*.mov|*.avi|*.webm|*.mp3|*.wav|*.flac|*.ogg|*.m4a)
+              cat_dir="Videos & Audio" ;;
+            *.zip|*.tar|*.gz|*.bz2|*.xz|*.7z|*.rar|*.zst)
+              cat_dir="Archive" ;;
+            *.exe|*.msi|*.appimage|*.deb|*.rpm|*.flatpakref|*.iso|*.dmg|*.sh)
+              cat_dir="Programme & Installer" ;;
+            *)
+              continue ;;
+          esac
+
+          dest_folder="$TARGET_DIR/$cat_dir"
+          mkdir -p "$dest_folder"
+          dest_path="$dest_folder/$fname"
+          if [[ -e "$dest_path" ]]; then
+            dest_path="$dest_folder/$(date +%Y%m%d-%H%M%S)_$fname"
+          fi
+          mv "$item" "$dest_path"
+          printf '%s\t%s\n' "$item" "$dest_path" >> "$TMP_LOG"
+          MOVED=$((MOVED + 1))
+        done
+
+        if [[ "$MOVED" -gt 0 ]]; then
+          mv -f "$TMP_LOG" "$LOG_FILE"
+          notify_user "Aufgeraeumt! $MOVED Datei(en) ordentlich sortiert (nichts geloescht). Mit 'lumaklar-butler --undo' jederzeit rueckgaengig machbar."
+        else
+          rm -f "$TMP_LOG"
+          notify_user "Alles bereits ordentlich — keine neuen Dateien zum Sortieren in $TARGET_DIR."
+        fi
+        EOF
+
+        # 9e. LumaKlar v0.4 Bonus: MacBook Air 2015 & Hardware-Helfer (lumaklar-macbook-helper)
+        cat <<'EOF' > /usr/bin/lumaklar-macbook-helper
+        #!/usr/bin/env bash
+        set -euo pipefail
+        MODE="${1:---status}"
+        PRODUCT="Unbekannt"
+        [[ -r /sys/class/dmi/id/product_name ]] && PRODUCT="$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo Unbekannt)"
+        case "$MODE" in
+          --wifi)
+            if command -v ujust >/dev/null 2>&1; then
+              echo "Starte Aurora Broadcom-WLAN-Einrichtung (ujust configure-broadcom-wl)..."
+              exec ujust configure-broadcom-wl
+            else
+              echo "ujust nicht verfuegbar." >&2
+              exit 1
+            fi
+            ;;
+          --status|*)
+            echo "LumaKlar Hardware-Check"
+            echo "Geraet: $PRODUCT"
+            if [[ "$PRODUCT" == *MacBookAir* ]]; then
+              echo "Hinweis MacBook Air erkannt: Fuer Broadcom BCM4360 WLAN einmalig 'lumaklar-macbook-helper --wifi' ausfuehren."
+            fi
+            ;;
+        esac
+        EOF
+
+        # 10. M365 Office Web-Apps + LumaKlar v0.4 Smart-App-Starter
         for app in "outlook|Outlook|mail-client|https://outlook.office.com/mail/" "word|Word|x-office-document|https://www.office.com/launch/word" "excel|Excel|x-office-spreadsheet|https://www.office.com/launch/excel" "powerpoint|PowerPoint|x-office-presentation|https://www.office.com/launch/powerpoint"; do
           IFS="|" read -r id name icon url <<<"$app"
           printf '[Desktop Entry]\nVersion=1.0\nType=Application\nName=%s (M365)\nExec=flatpak run com.microsoft.Edge --app=%s\nIcon=%s\nTerminal=false\nCategories=Office;\n' "$name" "$url" "$icon" > "/usr/share/applications/lumaklar-${id}.desktop"
         done
 
-        # 11. Right-Click Quarantine Menu in KDE Dolphin File Manager
+        cat <<'EOF' > /usr/share/applications/lumaklar-gast.desktop
+        [Desktop Entry]
+        Version=1.0
+        Type=Application
+        Name=Spurenlose Gaeste-Kapsel
+        Comment=Einweg-Browser ohne Zugriff auf private Dateien — loescht beim Schliessen alle Spuren
+        Exec=lumaklar-gast
+        Icon=user-identity
+        Terminal=false
+        Categories=Network;Utility;
+        EOF
+
+        cat <<'EOF' > /usr/share/applications/lumaklar-butler.desktop
+        [Desktop Entry]
+        Version=1.0
+        Type=Application
+        Name=Downloads aufraeumen (Butler)
+        Comment=Sortiert Downloads ordentlich in Ordner (nichts wird geloescht, 1-Klick-Rueckgaengig)
+        Exec=lumaklar-butler --gui
+        Icon=folder-tidy
+        Terminal=false
+        Categories=Utility;
+        EOF
+
+        cat <<'EOF' > /usr/share/applications/lumaklar-butler-undo.desktop
+        [Desktop Entry]
+        Version=1.0
+        Type=Application
+        Name=Butler rueckgaengig machen
+        Comment=Legt alle Dateien der letzten Butler-Sortierung exakt zurueck
+        Exec=lumaklar-butler --gui --undo
+        Icon=edit-undo
+        Terminal=false
+        Categories=Utility;
+        EOF
+
+        # 11. Right-Click Quarantine & File X-Ray Menus in KDE Dolphin File Manager
         cat <<'EOF' > /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
         [Desktop Entry]
         Type=Service
@@ -269,6 +569,19 @@ modules:
         Exec=lumaklar-sandbox-run --net "%f"
         EOF
 
+        cat <<'EOF' > /usr/share/kio/servicemenus/lumaklar-check.desktop
+        [Desktop Entry]
+        Type=Service
+        Name=LumaKlar Datei-Roentgenblick
+        MimeType=all/allfiles;
+        Actions=xrayCheck;
+
+        [Desktop Action xrayCheck]
+        Name=Datei roentgen (Sicherheits-Ampel)
+        Icon=security-high
+        Exec=lumaklar-check --gui "%f"
+        EOF
+
         # 12. Upgraded Automated Test Suite (31 checks incl. UID>=1000, temp cleanup, Bottles override, pkexec)
         cat <<'EOF' > /usr/libexec/lumaklar-run-tests.sh
         #!/usr/bin/env bash
@@ -278,7 +591,7 @@ modules:
         pass() { echo "[PASS] $1"; PASS=$((PASS + 1)); }
         fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 
-        for bin in bwrap flatpak desktop-file-validate lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight; do
+        for bin in bwrap flatpak desktop-file-validate file lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper; do
           command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
         done
         if [[ -f /usr/lib/systemd/system/plasmalogin.service ]] || command -v plasmalogin >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/sddm.service ]] || command -v sddm >/dev/null 2>&1; then
@@ -321,7 +634,7 @@ modules:
         grep -q "pkexec" /usr/bin/lumaklar-bootlock \
           && pass "lumaklar-bootlock uses pkexec for non-wheel users" || fail "lumaklar-bootlock missing pkexec"
 
-        for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight; do
+        for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper; do
           bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
         done
 
@@ -334,6 +647,11 @@ modules:
           && grep -q "Actions=runSandboxed;runSandboxedNet;" /usr/share/kio/servicemenus/lumaklar-sandbox.desktop \
           && grep -q 'Exec=lumaklar-sandbox-run "%f"' /usr/share/kio/servicemenus/lumaklar-sandbox.desktop \
           && pass "KDE Plasma 6 Dolphin Quarantine ServiceMenu OK" || fail "Dolphin ServiceMenu invalid"
+
+        [[ -x /usr/share/kio/servicemenus/lumaklar-check.desktop ]] \
+          && grep -q "Type=Service" /usr/share/kio/servicemenus/lumaklar-check.desktop \
+          && grep -q 'Exec=lumaklar-check --gui "%f"' /usr/share/kio/servicemenus/lumaklar-check.desktop \
+          && pass "KDE Plasma 6 Dolphin X-Ray ServiceMenu OK" || fail "Dolphin X-Ray ServiceMenu invalid"
 
         id familie >/dev/null 2>&1 || systemd-sysusers /usr/lib/sysusers.d/lumaklar-familie.conf
         FAM_UID="$(id -u familie 2>/dev/null || echo 0)"
@@ -369,11 +687,49 @@ modules:
         LEFTOVERS="$( (find /tmp -maxdepth 1 -name 'lumaklar-sandbox.*' 2>/dev/null; [[ -d /home/familie/.cache ]] && find /home/familie/.cache -maxdepth 1 -name 'lumaklar-sandbox.*' 2>/dev/null || true) | wc -l )"
         [[ "$LEFTOVERS" -eq 0 ]] && pass "Sandbox temp dir cleaned up after exit (no exec/trap leak)" || fail "Sandbox left $LEFTOVERS temp dir(s) behind"
 
+        # v0.4 Functional Test 1: Datei-Roentgenblick (ROT on fake double-ext, GRUEN on plain text)
+        echo "fake" > /tmp/Rechnung.pdf.exe
+        echo "Hallo Familie" > /tmp/notiz.txt
+        CHECK_RED="$(lumaklar-check /tmp/Rechnung.pdf.exe 2>&1 || true)"
+        CHECK_GRN="$(lumaklar-check /tmp/notiz.txt 2>&1 || true)"
+        rm -f /tmp/Rechnung.pdf.exe /tmp/notiz.txt
+        echo "$CHECK_RED" | grep -q "AMPEL: ROT" && echo "$CHECK_GRN" | grep -q "AMPEL: GRUEN" \
+          && pass "lumaklar-check detected fake double-extension (ROT) and safe text (GRUEN)" || fail "lumaklar-check failed: RED=$CHECK_RED GRN=$CHECK_GRN"
+
+        # v0.4 Functional Test 2: Spurenlose Gaeste-Kapsel dry-run + cleanup
+        GAST_OUT="$(su -s /bin/bash familie -c "lumaklar-gast --dry-run" 2>&1 || true)"
+        GAST_LEFTOVERS="$( (find /tmp -maxdepth 1 -name 'lumaklar-gast.*' 2>/dev/null; [[ -d /home/familie/.cache ]] && find /home/familie/.cache -maxdepth 1 -name 'lumaklar-gast.*' 2>/dev/null || true) | wc -l )"
+        echo "$GAST_OUT" | grep -q "GUEST_CAPSULE_READY:" && [[ "$GAST_LEFTOVERS" -eq 0 ]] \
+          && pass "lumaklar-gast ephemeral guest capsule ready & zero leftovers" || fail "lumaklar-gast failed: $GAST_OUT (leftovers=$GAST_LEFTOVERS)"
+
+        # v0.4 Functional Test 3: Schreibtisch-Butler sort + 1-click --undo + skips active downloads
+        BDIR="/tmp/lumaklar-butler-test"
+        rm -rf "$BDIR"
+        mkdir -p "$BDIR"
+        touch "$BDIR/rechnung.pdf" "$BDIR/urlaub.jpg" "$BDIR/setup.exe" "$BDIR/laufend.crdownload"
+        chown -R familie:familie "$BDIR"
+        su -s /bin/bash familie -c "lumaklar-butler --dir '$BDIR'" >/dev/null
+        if [[ -f "$BDIR/Dokumente & PDFs/rechnung.pdf" && -f "$BDIR/Bilder & Fotos/urlaub.jpg" && -f "$BDIR/Programme & Installer/setup.exe" && -f "$BDIR/laufend.crdownload" ]]; then
+          su -s /bin/bash familie -c "lumaklar-butler --undo" >/dev/null
+          if [[ -f "$BDIR/rechnung.pdf" && -f "$BDIR/urlaub.jpg" && -f "$BDIR/setup.exe" ]]; then
+            pass "lumaklar-butler sorted files, skipped .crdownload, and restored 100% via --undo"
+          else
+            fail "lumaklar-butler --undo did not restore all files"
+          fi
+        else
+          fail "lumaklar-butler sorting failed"
+        fi
+        rm -rf "$BDIR"
+
+        # v0.4 Functional Test 4: MacBook Air Hardware-Helper
+        lumaklar-macbook-helper --status | grep -q "LumaKlar Hardware-Check" \
+          && pass "lumaklar-macbook-helper --status OK" || fail "lumaklar-macbook-helper failed"
+
         echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
         [[ "$FAIL" -eq 0 ]]
         EOF
 
-        chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh /usr/share/kio/servicemenus/lumaklar-sandbox.desktop
+        chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh /usr/share/kio/servicemenus/lumaklar-*.desktop
         chmod 0644 \
           /etc/plasmalogin.conf.d/autologin.conf \
           /etc/sddm.conf.d/autologin.conf \
