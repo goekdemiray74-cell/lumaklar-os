@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# KDE-Brieftasche (KWallet) ein- oder ausschalten.
+set -euo pipefail
+MODE="${1:-status}"
+MARK="${XDG_CONFIG_HOME:-$HOME/.config}/lumaklar/brieftasche.done"
+
+setze() {
+  kwriteconfig6 --file kwalletrc --group Wallet --key Enabled "$1"
+  mkdir -p "$(dirname "$MARK")"
+  touch "$MARK"
+}
+status() {
+  if [[ "$(kreadconfig6 --file kwalletrc --group Wallet --key Enabled --default true)" == "false" ]]; then
+    echo "aus"
+  else
+    echo "ein"
+  fi
+}
+
+case "$MODE" in
+  on)  setze true;  echo "Brieftasche eingeschaltet. Gilt nach dem naechsten Neustart." ;;
+  off) setze false; echo "Brieftasche ausgeschaltet. Gilt nach dem naechsten Neustart." ;;
+  --gui)
+    if [[ "$(status)" == "aus" ]]; then
+      kdialog --title "LumaKlar Brieftasche" --yesno "Die Brieftasche ist AUS. Einschalten? KDE fragt dann nach ihrem Passwort." \
+        && "$0" on && kdialog --msgbox "Eingeschaltet. Bitte neu starten."
+    else
+      kdialog --title "LumaKlar Brieftasche" --yesno "Die Brieftasche ist EIN. Ausschalten, damit nicht mehr nachgefragt wird?" \
+        && "$0" off && kdialog --msgbox "Ausgeschaltet. Bitte neu starten."
+    fi
+    ;;
+  status|*) echo "Brieftasche: $(status)" ;;
+esac

@@ -202,6 +202,11 @@ su -s /bin/bash familie -c "/usr/libexec/lumaklar-desktop-icon" >/dev/null 2>&1 
   && find /home/familie -maxdepth 2 -name lumaklar-update.desktop | grep -q . \
   && pass "One-click update icon placed on desktop" || fail "Update desktop icon missing"
 
+# v0.7 KDE-Brieftasche ab Werk aus, per Schalter aktivierbar
+BT_OUT="$(su -s /bin/bash familie -c "lumaklar-brieftasche on && lumaklar-brieftasche status && lumaklar-brieftasche off && lumaklar-brieftasche status" 2>&1 || true)"
+grep -q "^Enabled=false" /etc/xdg/kwalletrc && contains "$BT_OUT" "Brieftasche: ein" && contains "$BT_OUT" "Brieftasche: aus" \
+  && pass "KWallet off by default, opt-in switch works" || fail "KWallet switch failed: $BT_OUT"
+
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
 su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null
 grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \

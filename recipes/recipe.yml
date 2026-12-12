@@ -81,11 +81,13 @@ modules:
           kwriteconfig6 --file /etc/xdg/krunnerrc --group General --key FreeFloating true
           kwriteconfig6 --file /etc/xdg/krunnerrc --group General --key RetainPriorSearch false
           kwriteconfig6 --file /etc/xdg/kwalletrc --group Wallet --key "First Use" false
+          # KDE-Brieftasche ist ab Werk aus (einschalten: lumaklar-brieftasche on)
+          kwriteconfig6 --file /etc/xdg/kwalletrc --group Wallet --key Enabled false
           kwriteconfig6 --file /etc/xdg/kcminputrc --group Mouse --key NaturalScroll false
         else
           grep -q "SingleClick=false" /etc/xdg/kdeglobals 2>/dev/null || printf '\n[KDE]\nSingleClick=false\n' >> /etc/xdg/kdeglobals
           grep -q "FreeFloating=true" /etc/xdg/krunnerrc 2>/dev/null || printf '\n[General]\nFreeFloating=true\nRetainPriorSearch=false\n' >> /etc/xdg/krunnerrc
-          grep -q "First Use=false" /etc/xdg/kwalletrc 2>/dev/null || printf '\n[Wallet]\nFirst Use=false\n' >> /etc/xdg/kwalletrc
+          grep -q "First Use=false" /etc/xdg/kwalletrc 2>/dev/null || printf '\n[Wallet]\nFirst Use=false\nEnabled=false\n' >> /etc/xdg/kwalletrc
           grep -q "NaturalScroll=false" /etc/xdg/kcminputrc 2>/dev/null || printf '\n[Mouse]\nNaturalScroll=false\n' >> /etc/xdg/kcminputrc
         fi
 
@@ -108,6 +110,7 @@ modules:
           /etc/xdg/mimeapps.list \
           /etc/xdg/autostart/lumaklar-desktop-icon.desktop \
           /etc/firefox/policies/policies.json \
+          /etc/xdg/plasma-workspace/env/lumaklar-brieftasche.sh \
           /usr/lib/sysusers.d/lumaklar-familie.conf \
           /usr/lib/tmpfiles.d/lumaklar-familie.conf \
           /usr/share/applications/lumaklar-*.desktop

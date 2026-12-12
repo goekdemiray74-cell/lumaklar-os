@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Brieftasche ein/aus
+Comment=KDE-Brieftasche aktivieren oder deaktivieren
+Exec=lumaklar-brieftasche --gui
+Icon=kwalletmanager
+Terminal=false
+Categories=Settings;
