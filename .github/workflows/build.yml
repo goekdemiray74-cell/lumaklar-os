@@ -86,9 +86,14 @@ jobs:
 
       - name: Run Automated OS & Quarantine Security Test Suite
         run: |
+          set -o pipefail
           docker run --rm --privileged \
             "$IMAGE" \
-            /usr/libexec/lumaklar-run-tests.sh
+            /usr/libexec/lumaklar-run-tests.sh 2>&1 | tee test.log || {
+              # Fehlgeschlagene Tests als Anmerkung zeigen (ohne Log-Zugriff lesbar)
+              grep '\[FAIL\]' test.log | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            }
 
   build-iso:
     name: 3. Generate Verified Installer ISO
