@@ -183,6 +183,11 @@ MACBOOK_OUT="$(lumaklar-macbook-helper --status 2>&1 || true)"
 contains "$MACBOOK_OUT" "LumaKlar Hardware-Check" \
   && pass "lumaklar-macbook-helper --status OK" || fail "lumaklar-macbook-helper failed: $MACBOOK_OUT"
 
+# v0.6 Broadcom-WLAN-Treiber passend zum Image-Kernel
+IMG_KVER="$(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}')"
+modinfo -k "$IMG_KVER" wl >/dev/null 2>&1 \
+  && pass "Broadcom wl driver present for $IMG_KVER" || fail "Broadcom wl driver missing for $IMG_KVER"
+
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
 su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null
 grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \

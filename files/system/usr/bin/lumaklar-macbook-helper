@@ -5,12 +5,14 @@ PRODUCT="Unbekannt"
 [[ -r /sys/class/dmi/id/product_name ]] && PRODUCT="$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo Unbekannt)"
 case "$MODE" in
   --wifi)
-    if command -v ujust >/dev/null 2>&1; then
-      echo "Starte Aurora Broadcom-WLAN-Einrichtung (ujust configure-broadcom-wl)..."
-      exec ujust configure-broadcom-wl
-    else
-      echo "ujust nicht verfuegbar." >&2
+    if ! modinfo wl >/dev/null 2>&1; then
+      echo "Der Broadcom-Treiber 'wl' fehlt. System mit 'rpm-ostree upgrade' aktualisieren und neu starten." >&2
       exit 1
+    fi
+    if [[ -d /sys/module/wl ]]; then
+      echo "Broadcom-Treiber 'wl' ist geladen. WLAN ueber das Netzwerksymbol unten rechts verbinden."
+    else
+      echo "Treiber 'wl' ist vorhanden, aber nicht geladen. Neu starten oder 'sudo modprobe wl' ausfuehren."
     fi
     ;;
   --status|*)

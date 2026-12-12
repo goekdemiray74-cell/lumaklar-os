@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
 # LumaKlar OS — BlueBuild v1 Recipe (v0.6 — Externalized Tooling, same v0.5 behavior)
 # Updated: 2026-12-11 18:20:00 CET
-# Base: Universal Blue Aurora (Codecs, Hardware-Polish, Podman/Distrobox, ujust Broadcom-WLAN helper)
+# Base: Universal Blue Aurora (Codecs, Hardware-Polish, Podman/Distrobox, Broadcom-WLAN-Treiber wl via ublue akmods)
 # Target: MacBook Air Early 2015 + Standard Windows PCs (x86_64)
 #
 # Hygiene note (v0.6): all lumaklar-* tool scripts, desktop entries, service
@@ -33,6 +33,37 @@ modules:
         # the Atspi-2.0 typelib, python3-gobject the GI bindings to use it.
         - python3-gobject
         - at-spi2-core
+        - skopeo
+
+  # Broadcom BCM4360 WLAN (MacBook Air 2015): Aurora ships no "wl" driver.
+  # Pull the prebuilt kmod for exactly the base image's kernel; the build
+  # fails if no matching package exists, instead of shipping without WLAN.
+  - type: script
+    snippets:
+      - |
+        set -euo pipefail
+        KVER="$(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}')"
+        FEDORA="$(rpm -E %fedora)"
+        WORK="$(mktemp -d)"
+        FOUND=""
+        for FLAVOR in main coreos-testing coreos-stable; do
+          if skopeo copy --retry-times 3 "docker://ghcr.io/ublue-os/akmods:${FLAVOR}-${FEDORA}-${KVER}" "dir:${WORK}/img"; then
+            FOUND="$FLAVOR"
+            break
+          fi
+        done
+        [[ -n "$FOUND" ]] || { echo "Kein akmods-Paket fuer Kernel $KVER gefunden"; exit 1; }
+        for BLOB in $(jq -r '.layers[].digest' "$WORK/img/manifest.json" | cut -d: -f2); do
+          tar -xzf "$WORK/img/$BLOB" -C "$WORK"
+        done
+        dnf install -y "$WORK"/rpms/kmods/kmod-wl-"${KVER}"-*.rpm "$WORK"/rpms/common/broadcom-wl-*.rpm
+        # Falls das Basis-Image wl sperrt, die Sperre entfernen
+        for CONF in /usr/lib/modprobe.d/*.conf /etc/modprobe.d/*.conf; do
+          [[ -f "$CONF" ]] && sed -i -E '/^(blacklist[[:space:]]+wl|install[[:space:]]+wl[[:space:]].*)$/d' "$CONF"
+        done
+        depmod -a "$KVER"
+        modinfo -k "$KVER" wl >/dev/null
+        rm -rf "$WORK"
 
   - type: files
     files:
