@@ -215,6 +215,10 @@ done
 [[ -f /etc/polkit-1/rules.d/49-lumaklar-zeit.rules && -z "$ZEIT_FEHLT" ]] \
   && pass "Time settings rule present, action ids valid" || fail "Time settings rule broken, unknown actions:$ZEIT_FEHLT"
 
+# v0.7 Bildschirmsperre ab Werk aus
+[[ "$(grep -cE '^(Autolock|LockOnResume|LockOnStart)=false' /etc/xdg/kscreenlockerrc)" -eq 3 ]] \
+  && pass "Screen lock disabled by default" || fail "Screen lock defaults missing"
+
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
 su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null
 grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \
