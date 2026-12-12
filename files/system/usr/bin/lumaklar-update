@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Ein-Klick-Update: System-Image und Apps aktualisieren, danach Neustart anbieten.
+set -uo pipefail
+FEHLER=0
+
+echo "=== LumaKlar Update ==="
+echo "Bitte am Strom und mit dem Internet verbunden bleiben."
+echo
+
+echo "[1/2] System wird aktualisiert ..."
+rpm-ostree upgrade || FEHLER=1
+echo
+echo "[2/2] Apps werden aktualisiert ..."
+flatpak update -y --noninteractive || FEHLER=1
+echo
+
+if [[ "$FEHLER" -ne 0 ]]; then
+  echo "Es gab einen Fehler (siehe oben). Bitte ein Foto davon machen."
+  read -r -p "Enter zum Schliessen ..." _
+  exit 1
+fi
+
+if [[ "$(rpm-ostree status --json | jq -r '.deployments[0].booted')" == "false" ]]; then
+  read -r -p "Neue Version bereit. Jetzt neu starten? [j/N] " ANTWORT
+  if [[ "$ANTWORT" == [jJ]* ]]; then
+    systemctl reboot
+  fi
+else
+  echo "Alles ist aktuell."
+  read -r -p "Enter zum Schliessen ..." _
+fi

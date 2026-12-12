@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=LumaKlar Update-Symbol anlegen
+Exec=/usr/libexec/lumaklar-desktop-icon
+NoDisplay=true

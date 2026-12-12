@@ -32,9 +32,9 @@ CONF
         claude "Claude (Web-App)" \
         workspace "KI-Projektordner vorbereiten" 2>/dev/null || true)"
       case "$CHOICE" in
-        gemini)  flatpak run com.microsoft.Edge --app=https://gemini.google.com/ ;;
-        chatgpt) flatpak run com.microsoft.Edge --app=https://chatgpt.com/ ;;
-        claude)  flatpak run com.microsoft.Edge --app=https://claude.ai/ ;;
+        gemini)  firefox --new-window https://gemini.google.com/ ;;
+        chatgpt) firefox --new-window https://chatgpt.com/ ;;
+        claude)  firefox --new-window https://claude.ai/ ;;
         workspace) "$0" --setup-workspace ;;
       esac
     else

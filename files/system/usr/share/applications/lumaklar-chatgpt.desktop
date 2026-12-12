@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=ChatGPT KI
-Exec=flatpak run com.microsoft.Edge --app=https://chatgpt.com/
+Exec=firefox --new-window https://chatgpt.com/
 Icon=applications-science
 Terminal=false
 Categories=Utility;Network;

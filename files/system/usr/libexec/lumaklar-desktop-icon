@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Legt das Update-Symbol einmalig auf den Schreibtisch.
+set -euo pipefail
+MARK="${XDG_CONFIG_HOME:-$HOME/.config}/lumaklar/update-icon.done"
+[[ -e "$MARK" ]] && exit 0
+DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+mkdir -p "$DIR" "$(dirname "$MARK")"
+install -m 0755 /usr/share/applications/lumaklar-update.desktop "$DIR/"
+touch "$MARK"

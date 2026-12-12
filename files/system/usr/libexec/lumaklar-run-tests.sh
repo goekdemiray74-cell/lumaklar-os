@@ -10,7 +10,7 @@ fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 # pattern was present.
 contains() { [[ "$1" == *"$2"* ]]; }
 
-for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-pur lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox lumaklar-ai-bridge; do
+for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-pur lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox lumaklar-ai-bridge lumaklar-update; do
   command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
 done
 if [[ -f /usr/lib/systemd/system/plasmalogin.service ]] || command -v plasmalogin >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/sddm.service ]] || command -v sddm >/dev/null 2>&1; then
@@ -54,7 +54,7 @@ grep -q "compression-algorithm = zstd" /etc/systemd/zram-generator.conf \
 grep -q "pkexec" /usr/bin/lumaklar-bootlock \
   && pass "lumaklar-bootlock uses pkexec for non-wheel users" || fail "lumaklar-bootlock missing pkexec"
 
-for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper /usr/bin/lumaklar-defaults-lock /usr/bin/lumaklar-turbo /usr/bin/lumaklar-pur /usr/bin/lumaklar-rollback-gui /usr/bin/lumaklar-ai /usr/bin/lumaklar-ai-sandbox /usr/bin/lumaklar-ai-bridge; do
+for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper /usr/bin/lumaklar-defaults-lock /usr/bin/lumaklar-turbo /usr/bin/lumaklar-pur /usr/bin/lumaklar-rollback-gui /usr/bin/lumaklar-ai /usr/bin/lumaklar-ai-sandbox /usr/bin/lumaklar-ai-bridge /usr/bin/lumaklar-update; do
   bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
 done
 
@@ -187,6 +187,20 @@ contains "$MACBOOK_OUT" "LumaKlar Hardware-Check" \
 IMG_KVER="$(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}')"
 modinfo -k "$IMG_KVER" wl >/dev/null 2>&1 \
   && pass "Broadcom wl driver present for $IMG_KVER" || fail "Broadcom wl driver missing for $IMG_KVER"
+
+# v0.7 Browser im Image, keine M365-Eintraege mehr
+command -v firefox >/dev/null 2>&1 && [[ -f /usr/share/applications/org.mozilla.firefox.desktop ]] \
+  && jq -e .policies /etc/firefox/policies/policies.json >/dev/null \
+  && pass "Firefox built into image with policies" || fail "Firefox or its policies missing"
+if ls /usr/share/applications/lumaklar-{word,excel,outlook,powerpoint}.desktop >/dev/null 2>&1; then
+  fail "M365 launchers still present"
+else
+  pass "M365 launchers removed"
+fi
+
+su -s /bin/bash familie -c "/usr/libexec/lumaklar-desktop-icon" >/dev/null 2>&1 \
+  && find /home/familie -maxdepth 2 -name lumaklar-update.desktop | grep -q . \
+  && pass "One-click update icon placed on desktop" || fail "Update desktop icon missing"
 
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
 su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null

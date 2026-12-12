@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=LumaKlar aktualisieren
+Comment=System und Apps mit einem Klick aktualisieren
+Exec=/usr/bin/lumaklar-update
+Icon=system-software-update
+Terminal=true
+Categories=System;

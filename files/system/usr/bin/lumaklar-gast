@@ -22,16 +22,11 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   exit 0
 fi
 
-if command -v flatpak >/dev/null 2>&1 && flatpak info com.microsoft.Edge >/dev/null 2>&1; then
-  flatpak run --env=HOME="$GUEST_DIR" --filesystem="$GUEST_DIR:rw" com.microsoft.Edge \
-    --user-data-dir="$GUEST_DIR/edge-profile" --inprivate --no-first-run "https://duckduckgo.com"
-elif command -v flatpak >/dev/null 2>&1 && flatpak info com.google.Chrome >/dev/null 2>&1; then
-  flatpak run --env=HOME="$GUEST_DIR" --filesystem="$GUEST_DIR:rw" com.google.Chrome \
-    --user-data-dir="$GUEST_DIR/chrome-profile" --incognito --no-first-run "https://duckduckgo.com"
-elif command -v firefox >/dev/null 2>&1; then
-  HOME="$GUEST_DIR" firefox --profile "$GUEST_DIR/ff-profile" --private-window "https://duckduckgo.com"
+if command -v firefox >/dev/null 2>&1; then
+  mkdir -p "$GUEST_DIR/ff-profile"
+  HOME="$GUEST_DIR" firefox --no-remote --profile "$GUEST_DIR/ff-profile" --private-window "https://duckduckgo.com"
 else
-  MSG="Kein unterstuetzter Browser (Edge/Chrome/Firefox) gefunden."
+  MSG="Kein unterstuetzter Browser (Firefox) gefunden."
   if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
     kdialog --error "$MSG" || true
   else

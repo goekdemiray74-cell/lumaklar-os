@@ -1,8 +1,0 @@
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=Excel (M365)
-Exec=flatpak run com.microsoft.Edge --app=https://www.office.com/launch/excel
-Icon=x-office-spreadsheet
-Terminal=false
-Categories=Office;

@@ -34,6 +34,8 @@ modules:
         - python3-gobject
         - at-spi2-core
         - skopeo
+        # Ein Browser fest im Image: sofort da, auch ohne Internet.
+        - firefox
 
   # Broadcom BCM4360 WLAN (MacBook Air 2015): Aurora ships no "wl" driver.
   # Pull the prebuilt kmod for exactly the base image's kernel; the build
@@ -89,7 +91,7 @@ modules:
 
         # Permissions: the "files" module copies bytes as committed in git, which on a
         # Windows checkout does not reliably carry the executable bit. Fix it explicitly.
-        chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh /usr/share/kio/servicemenus/lumaklar-*.desktop
+        chmod 0755 /usr/bin/lumaklar-* /usr/libexec/lumaklar-run-tests.sh /usr/libexec/lumaklar-desktop-icon /usr/share/kio/servicemenus/lumaklar-*.desktop
         chmod 0644 \
           /etc/plasmalogin.conf.d/autologin.conf \
           /etc/sddm.conf.d/autologin.conf \
@@ -103,6 +105,9 @@ modules:
           /etc/xdg/krunnerrc \
           /etc/xdg/kwalletrc \
           /etc/xdg/kcminputrc \
+          /etc/xdg/mimeapps.list \
+          /etc/xdg/autostart/lumaklar-desktop-icon.desktop \
+          /etc/firefox/policies/policies.json \
           /usr/lib/sysusers.d/lumaklar-familie.conf \
           /usr/lib/tmpfiles.d/lumaklar-familie.conf \
           /usr/share/applications/lumaklar-*.desktop
@@ -118,8 +123,6 @@ modules:
         repo-url: https://dl.flathub.org/repo/flathub.flatpakrepo
         repo-name: flathub
         install:
-          - com.microsoft.Edge
-          - com.google.Chrome
           - org.videolan.VLC
           - org.onlyoffice.desktopeditors
           - com.usebottles.bottles
