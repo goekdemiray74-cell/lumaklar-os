@@ -207,6 +207,14 @@ BT_OUT="$(su -s /bin/bash familie -c "lumaklar-brieftasche on && lumaklar-brieft
 grep -q "^Enabled=false" /etc/xdg/kwalletrc && contains "$BT_OUT" "Brieftasche: ein" && contains "$BT_OUT" "Brieftasche: aus" \
   && pass "KWallet off by default, opt-in switch works" || fail "KWallet switch failed: $BT_OUT"
 
+# v0.7 Uhrzeit/Zeitzone ohne Passwort: Regel vorhanden und Aktionsnamen gueltig
+ZEIT_FEHLT=""
+for a in org.freedesktop.timedate1.set-time org.freedesktop.timedate1.set-timezone org.freedesktop.timedate1.set-ntp org.kde.kcontrol.kcmclock.save; do
+  grep -rq "id=\"$a\"" /usr/share/polkit-1/actions || ZEIT_FEHLT+=" $a"
+done
+[[ -f /etc/polkit-1/rules.d/49-lumaklar-zeit.rules && -z "$ZEIT_FEHLT" ]] \
+  && pass "Time settings rule present, action ids valid" || fail "Time settings rule broken, unknown actions:$ZEIT_FEHLT"
+
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
 su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null
 grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \

@@ -1,0 +1,13 @@
+// Das Familienkonto darf Uhrzeit, Zeitzone und Zeitabgleich ohne Passwort aendern.
+// Nur an der lokalen, aktiven Sitzung. Keine weiteren Administratorrechte.
+polkit.addRule(function(action, subject) {
+  var erlaubt = [
+    "org.freedesktop.timedate1.set-time",
+    "org.freedesktop.timedate1.set-timezone",
+    "org.freedesktop.timedate1.set-ntp",
+    "org.kde.kcontrol.kcmclock.save"
+  ];
+  if (erlaubt.indexOf(action.id) >= 0 && subject.user == "familie" && subject.local && subject.active) {
+    return polkit.Result.YES;
+  }
+});

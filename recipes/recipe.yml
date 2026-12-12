@@ -111,6 +111,7 @@ modules:
           /etc/xdg/autostart/lumaklar-desktop-icon.desktop \
           /etc/firefox/policies/policies.json \
           /etc/xdg/plasma-workspace/env/lumaklar-brieftasche.sh \
+          /etc/polkit-1/rules.d/49-lumaklar-zeit.rules \
           /usr/lib/sysusers.d/lumaklar-familie.conf \
           /usr/lib/tmpfiles.d/lumaklar-familie.conf \
           /usr/share/applications/lumaklar-*.desktop
