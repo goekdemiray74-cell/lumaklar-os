@@ -12,7 +12,7 @@ case "$MODE" in
     if [[ -d /sys/module/wl ]]; then
       echo "Broadcom-Treiber 'wl' ist geladen. WLAN ueber das Netzwerksymbol unten rechts verbinden."
     else
-      echo "Treiber 'wl' ist vorhanden, aber nicht geladen. Neu starten oder 'sudo modprobe wl' ausfuehren."
+      echo "Treiber 'wl' ist vorhanden, aber nicht geladen. Bitte neu starten; bleibt es dabei, ein Foto dieser Meldung schicken."
     fi
     ;;
   --status|*)

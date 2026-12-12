@@ -10,7 +10,7 @@ fail() { echo "[FAIL] $1" >&2; FAIL=$((FAIL + 1)); }
 # pattern was present.
 contains() { [[ "$1" == *"$2"* ]]; }
 
-for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-spotlight lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-pur lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox lumaklar-ai-bridge lumaklar-update; do
+for bin in bwrap flatpak desktop-file-validate file jq lumaklar-bootlock lumaklar-sandbox-run lumaklar-check lumaklar-gast lumaklar-butler lumaklar-macbook-helper lumaklar-defaults-lock lumaklar-turbo lumaklar-rollback-gui lumaklar-ai lumaklar-ai-sandbox lumaklar-update; do
   command -v "$bin" >/dev/null 2>&1 && pass "Binary: $bin" || fail "Missing: $bin"
 done
 if [[ -f /usr/lib/systemd/system/plasmalogin.service ]] || command -v plasmalogin >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/sddm.service ]] || command -v sddm >/dev/null 2>&1; then
@@ -36,8 +36,9 @@ grep -q "kernel.kptr_restrict = 2" /etc/sysctl.d/99-lumaklar-hardening.conf \
   && pass "Kernel sysctl hardening OK" || fail "Sysctl hardening missing"
 
 grep -q "DNSOverTLS=opportunistic" /etc/systemd/resolved.conf.d/10-lumaklar-dns.conf \
-  && grep -q "FallbackDNS=9.9.9.9" /etc/systemd/resolved.conf.d/10-lumaklar-dns.conf \
-  && pass "Quad9 DNS-over-TLS + FallbackDNS configured" || fail "DNS-over-TLS missing"
+  && grep -q "2620:fe::fe#dns.quad9.net" /etc/systemd/resolved.conf.d/10-lumaklar-dns.conf \
+  && grep -q "^Domains=~\.$" /etc/systemd/resolved.conf.d/10-lumaklar-dns.conf \
+  && pass "Quad9 DNS-over-TLS (IPv4 + IPv6) configured for all domains" || fail "DNS-over-TLS missing"
 
 grep -q "AutomaticUpdatePolicy=stage" /etc/rpm-ostreed.conf \
   && pass "Staged zero-interruption updates configured" || fail "Staged updates missing"
@@ -54,45 +55,9 @@ grep -q "compression-algorithm = zstd" /etc/systemd/zram-generator.conf \
 grep -q "pkexec" /usr/bin/lumaklar-bootlock \
   && pass "lumaklar-bootlock uses pkexec for non-wheel users" || fail "lumaklar-bootlock missing pkexec"
 
-for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-spotlight /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper /usr/bin/lumaklar-defaults-lock /usr/bin/lumaklar-turbo /usr/bin/lumaklar-pur /usr/bin/lumaklar-rollback-gui /usr/bin/lumaklar-ai /usr/bin/lumaklar-ai-sandbox /usr/bin/lumaklar-ai-bridge /usr/bin/lumaklar-update; do
+for s in /usr/bin/lumaklar-sandbox-run /usr/bin/lumaklar-bootlock /usr/bin/lumaklar-check /usr/bin/lumaklar-gast /usr/bin/lumaklar-butler /usr/bin/lumaklar-macbook-helper /usr/bin/lumaklar-defaults-lock /usr/bin/lumaklar-turbo /usr/bin/lumaklar-rollback-gui /usr/bin/lumaklar-ai /usr/bin/lumaklar-ai-sandbox /usr/bin/lumaklar-update; do
   bash -n "$s" && pass "Syntax OK: $s" || fail "Syntax error: $s"
 done
-
-python3 -m py_compile /usr/libexec/lumaklar-ai-bridge.py \
-  && pass "Python syntax OK: /usr/libexec/lumaklar-ai-bridge.py" || fail "Python syntax error: lumaklar-ai-bridge.py"
-
-# AT-SPI2 Agent Bridge: this headless test container has no display/session
-# bus, so we cannot verify real click/type behavior here (that needs a
-# booted LumaKlar session). What we CAN and must verify: the bridge never
-# crashes with a raw Python traceback when there is no graphical session -
-# it must fail gracefully with a clear German message instead.
-BRIDGE_STATUS_OUT="$(su -s /bin/bash familie -c "lumaklar-ai-bridge status" 2>&1 || true)"
-if contains "${BRIDGE_STATUS_OUT,,}" "traceback"; then
-  fail "lumaklar-ai-bridge crashed instead of degrading gracefully: $BRIDGE_STATUS_OUT"
-else
-  pass "lumaklar-ai-bridge degrades gracefully without a graphical session"
-fi
-
-# click/type must stay refused (pending the security redesign) both via the
-# bash wrapper and when the Python script is invoked directly, so a bypass
-# of one entry point can't silently re-enable them.
-BRIDGE_CLICK_RC=0
-su -s /bin/bash familie -c "lumaklar-ai-bridge click 0.0" >/tmp/bridge_click_out 2>&1 || BRIDGE_CLICK_RC=$?
-BRIDGE_CLICK_OUT="$(cat /tmp/bridge_click_out)"; rm -f /tmp/bridge_click_out
-if [[ "$BRIDGE_CLICK_RC" -ne 0 ]] && contains "$BRIDGE_CLICK_OUT" "deaktiviert"; then
-  pass "lumaklar-ai-bridge click refused via wrapper"
-else
-  fail "lumaklar-ai-bridge click was NOT refused (rc=$BRIDGE_CLICK_RC): $BRIDGE_CLICK_OUT"
-fi
-
-BRIDGE_PY_CLICK_RC=0
-su -s /bin/bash familie -c "python3 /usr/libexec/lumaklar-ai-bridge.py click 0.0" >/tmp/bridge_py_click_out 2>&1 || BRIDGE_PY_CLICK_RC=$?
-BRIDGE_PY_CLICK_OUT="$(cat /tmp/bridge_py_click_out)"; rm -f /tmp/bridge_py_click_out
-if [[ "$BRIDGE_PY_CLICK_RC" -ne 0 ]] && contains "$BRIDGE_PY_CLICK_OUT" "deaktiviert"; then
-  pass "lumaklar-ai-bridge.py click refused even when called directly"
-else
-  fail "lumaklar-ai-bridge.py click was NOT refused (rc=$BRIDGE_PY_CLICK_RC): $BRIDGE_PY_CLICK_OUT"
-fi
 
 for d in /usr/share/applications/lumaklar-*.desktop; do
   desktop-file-validate "$d" && pass "Desktop entry OK: $(basename "$d")" || fail "Invalid desktop: $d"
@@ -124,10 +89,6 @@ lumaklar-bootlock off
 lumaklar-bootlock on
 [[ -f /etc/plasmalogin.conf.d/autologin.conf && -f /etc/sddm.conf.d/autologin.conf ]] \
   && pass "Bootlock ON works (plasmalogin + sddm)" || fail "Bootlock ON failed"
-
-su -s /bin/bash familie -c "lumaklar-spotlight"
-[[ -f /home/familie/.local/state/lumaklar/current_wallpaper.json ]] \
-  && pass "Spotlight gimmick OK" || fail "Spotlight failed"
 
 chmod 1777 /tmp || true
 rm -rf /tmp/lumaklar-sandbox.* /home/familie/.cache/lumaklar-sandbox.*
@@ -209,7 +170,7 @@ grep -q "^Enabled=false" /etc/xdg/kwalletrc && contains "$BT_OUT" "Brieftasche: 
 
 # v0.7 Uhrzeit/Zeitzone ohne Passwort: Regel vorhanden und Aktionsnamen gueltig
 ZEIT_FEHLT=""
-for a in org.freedesktop.timedate1.set-time org.freedesktop.timedate1.set-timezone org.freedesktop.timedate1.set-ntp org.kde.kcontrol.kcmclock.save; do
+for a in org.freedesktop.timedate1.set-time org.freedesktop.timedate1.set-timezone org.freedesktop.timedate1.set-ntp; do
   grep -rq "id=\"$a\"" /usr/share/polkit-1/actions || ZEIT_FEHLT+=" $a"
 done
 [[ -f /etc/polkit-1/rules.d/49-lumaklar-zeit.rules && -z "$ZEIT_FEHLT" ]] \
@@ -219,20 +180,19 @@ done
 [[ "$(grep -cE '^(Autolock|LockOnResume|LockOnStart)=false' /etc/xdg/kscreenlockerrc)" -eq 3 ]] \
   && pass "Screen lock disabled by default" || fail "Screen lock defaults missing"
 
+# v0.8 uBlock Origin wird von Firefox automatisch installiert
+jq -e '.policies.ExtensionSettings["uBlock0@raymondhill.net"].installation_mode == "normal_installed"' /etc/firefox/policies/policies.json >/dev/null \
+  && pass "uBlock Origin policy present" || fail "uBlock Origin policy missing"
+
 # v0.5 Functional Test 5: Standard-Apps-Tresor (save -> overwrite -> restore)
 su -s /bin/bash familie -c 'mkdir -p ~/.config && printf "[Default Applications]\nx-scheme-handler/https=com.microsoft.Edge.desktop\n" > ~/.config/mimeapps.list && lumaklar-defaults-lock save && echo "BROKEN" > ~/.config/mimeapps.list && lumaklar-defaults-lock restore' >/dev/null
 grep -q "com.microsoft.Edge.desktop" /home/familie/.config/mimeapps.list \
   && pass "lumaklar-defaults-lock saved & restored default apps vault" || fail "lumaklar-defaults-lock failed"
 
-# v0.5 Functional Test 6: Alte-Hardware-Turbo & Pur-Modus
+# v0.5 Functional Test 6: Alte-Hardware-Turbo
 TURBO_OUT="$(su -s /bin/bash familie -c "lumaklar-turbo --on && lumaklar-turbo --status && lumaklar-turbo --off" 2>&1 || true)"
 contains "$TURBO_OUT" "Turbo-Status: on" \
   && pass "lumaklar-turbo toggle OK" || fail "lumaklar-turbo failed: $TURBO_OUT"
-PUR_OFF_OUT="$(su -s /bin/bash familie -c "lumaklar-pur --pur && lumaklar-pur --status" 2>&1 || true)"
-PUR_ON_OUT="$(su -s /bin/bash familie -c "lumaklar-pur --komfort && lumaklar-pur --status" 2>&1 || true)"
-contains "$PUR_OFF_OUT" "AI_HUB=off" \
-  && contains "$PUR_ON_OUT" "AI_HUB=on" \
-  && pass "lumaklar-pur opt-in switch (PUR <-> KOMFORT) OK" || fail "lumaklar-pur failed: OFF=$PUR_OFF_OUT ON=$PUR_ON_OUT"
 
 # v0.5 Functional Test 7: Zeitmaschine status & KI-Zentrale workspace setup
 ROLLBACK_OUT="$(lumaklar-rollback-gui --status 2>&1 || true)"

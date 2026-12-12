@@ -28,11 +28,6 @@ modules:
         - desktop-file-utils
         - file
         - jq
-        # AT-SPI2 Agent Bridge (usr/bin/lumaklar-ai-bridge): reads the
-        # accessible UI tree instead of screenshots - at-spi2-core provides
-        # the Atspi-2.0 typelib, python3-gobject the GI bindings to use it.
-        - python3-gobject
-        - at-spi2-core
         - skopeo
         # Ein Browser fest im Image: sofort da, auch ohne Internet.
         - firefox

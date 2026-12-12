@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/lumaklar/current_wallpaper.json"
-mkdir -p "$(dirname "$STATE_FILE")"
-cat > "$STATE_FILE" <<'JSON'
-{"title":"Morgennebel ueber dem Bleder See","location":"Slowenien","source":"LumaKlar Offline Pool"}
-JSON
